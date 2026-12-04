@@ -33,7 +33,7 @@ RECOVERY_LOCK = ".recovery.lock"
 @contextmanager
 def _recovery_lock(directory: Path) -> Iterator[None]:
     """Serialize every read-compare-replace on existing records (interprocess)."""
-    descriptor = os.open(directory / RECOVERY_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    descriptor = os.open(directory / RECOVERY_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield
