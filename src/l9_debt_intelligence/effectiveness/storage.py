@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,24 @@ def _fsync_directory(path: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+RECOVERY_LOCK = ".recovery.lock"
+
+
+@contextmanager
+def _recovery_lock(directory: Path) -> Iterator[None]:
+    """Serialize every read-compare-replace on existing records (interprocess)."""
+    descriptor = os.open(directory / RECOVERY_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _read_existing(path: Path) -> bytes:
+    return path.read_bytes()
 
 
 def _publish_once(destination: Path, encoded: bytes) -> bool:
@@ -44,17 +65,21 @@ def _publish_once(destination: Path, encoded: bytes) -> bool:
         try:
             os.link(temporary, destination)
         except FileExistsError:
-            existing = destination.read_bytes()
-            if existing == encoded:
-                return False
-            if len(existing) < len(encoded) and encoded.startswith(existing):
-                # A record torn by a crash in the pre-atomic writer: empty or
-                # a strict prefix of these exact canonical bytes under the same
-                # content identity. Completing it is not a rewrite: no other
-                # content was ever published under this name.
-                os.replace(temporary, destination)
-                _fsync_directory(destination.parent)
-                return True
+            # Read, compare and complete under one lock: two re-drives of a
+            # torn record must not both see the prefix and both replace it,
+            # or the second would overwrite a record the first just accepted.
+            with _recovery_lock(destination.parent):
+                existing = _read_existing(destination)
+                if existing == encoded:
+                    return False
+                if len(existing) < len(encoded) and encoded.startswith(existing):
+                    # A record torn by a crash in the pre-atomic writer: empty
+                    # or a strict prefix of these exact canonical bytes under
+                    # the same content identity. Completing it is not a
+                    # rewrite: no other content was ever published here.
+                    os.replace(temporary, destination)
+                    _fsync_directory(destination.parent)
+                    return True
             raise RuntimeError(
                 f"outcome identity collision: {destination.stem}"
             ) from None

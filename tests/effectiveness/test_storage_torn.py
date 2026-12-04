@@ -13,13 +13,17 @@ These tests reproduce the torn states directly on disk (acceptance M03(c)).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
 
 from l9_debt_intelligence.contracts.canonical import canonical_json
+from l9_debt_intelligence.effectiveness import storage
 from l9_debt_intelligence.effectiveness.errors import (
     EffectivenessVerificationError,
 )
@@ -128,6 +132,51 @@ class TornRecordTests(unittest.TestCase):
     def test_no_temporary_file_is_left_or_loaded(self) -> None:
         self.store.ingest(self.outcome)
         self.assertEqual([self.path], sorted(self.store.records.iterdir()))
+
+    def test_concurrent_recovery_of_one_torn_record_admits_one_payload(
+        self,
+    ) -> None:
+        # Review finding (P2): two re-drives of the same torn record, whose
+        # payloads differ outside the outcome identity, must not both see the
+        # prefix and both replace it. One completes it; the other collides.
+        first = self.outcome
+        second = dataclasses.replace(first, outcome_class="diagnostic_accepted")
+        self.assertEqual(outcome_identity(first), outcome_identity(second))
+        self.path.write_bytes(_encoded(first)[:37])
+        self.assertTrue(_encoded(second).startswith(self.path.read_bytes()))
+
+        first_has_read = threading.Event()
+        real_read = storage._read_existing
+        calls: list[str] = []
+
+        def paused_read(path: Path) -> bytes:
+            data = real_read(path)
+            if threading.current_thread().name == "first" and not calls:
+                calls.append("first")
+                first_has_read.set()
+                time.sleep(0.3)  # the second re-drive starts in this window
+            return data
+
+        outcomes: dict[str, str] = {}
+
+        def run(name: str, outcome: Outcome) -> None:
+            try:
+                outcomes[name] = str(self.store.ingest(outcome)["status"])
+            except RuntimeError as error:
+                outcomes[name] = f"collision: {error}"
+
+        with unittest.mock.patch.object(storage, "_read_existing", paused_read):
+            one = threading.Thread(target=run, args=("first", first), name="first")
+            two = threading.Thread(target=run, args=("second", second), name="second")
+            one.start()
+            self.assertTrue(first_has_read.wait(5))
+            two.start()
+            one.join(10)
+            two.join(10)
+
+        self.assertEqual("accepted", outcomes["first"])
+        self.assertTrue(outcomes["second"].startswith("collision"), outcomes)
+        self.assertEqual(_encoded(first), self.path.read_bytes())
 
 
 class TornLedgerTests(unittest.TestCase):
