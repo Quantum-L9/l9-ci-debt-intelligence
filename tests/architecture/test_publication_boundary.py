@@ -1,10 +1,62 @@
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src/l9_debt_intelligence/publication"
+PRIVATE_KEY_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx"})
+# Directories that are never repository content when git cannot say what is.
+UNTRACKED_FALLBACK_EXCLUDES = frozenset({".git", ".venv"})
+
+
+def repository_files(root: Path, git: str = "git") -> tuple[list[Path], str]:
+    """Return the repository's files and how they were enumerated.
+
+    The repository is what git tracks (``git ls-files -z``), not whatever the
+    working directory holds: ``Repo.mk`` builds ``.venv`` inside the checkout,
+    and its vendored ``cacert.pem`` is not a repository file. Only when git
+    cannot enumerate the tree does this fall back to walking it, excluding
+    ``.git`` and ``.venv``, and the returned source says so.
+    """
+    try:
+        listed = subprocess.run(
+            [git, "-C", str(root), "ls-files", "-z"],
+            check=True,
+            capture_output=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        files = [
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and not UNTRACKED_FALLBACK_EXCLUDES.intersection(
+                path.relative_to(root).parts
+            )
+        ]
+        return (
+            files,
+            "rglob fallback excluding .git and .venv "
+            f"(git ls-files unavailable: {exc})",
+        )
+    files = [
+        root / name.decode("utf-8", "surrogateescape")
+        for name in listed.split(b"\0")
+        if name
+    ]
+    return [path for path in files if path.is_file()], "git ls-files (tracked)"
+
+
+def private_key_files(root: Path, git: str = "git") -> tuple[list[str], str]:
+    files, source = repository_files(root, git)
+    violations = sorted(
+        path.relative_to(root).as_posix()
+        for path in files
+        if path.suffix.lower() in PRIVATE_KEY_SUFFIXES
+    )
+    return violations, source
 
 
 class PublicationBoundaryTests(unittest.TestCase):
@@ -28,20 +80,47 @@ class PublicationBoundaryTests(unittest.TestCase):
         self.assertEqual([], violations)
 
     def test_private_keys_are_not_repository_files(self) -> None:
-        prohibited_suffixes = {
-            ".pem",
-            ".key",
-            ".p12",
-            ".pfx",
-        }
-        violations = [
-            path.relative_to(ROOT).as_posix()
-            for path in ROOT.rglob("*")
-            if path.is_file()
-            and path.suffix.lower() in prohibited_suffixes
-            and ".git" not in path.parts
-        ]
-        self.assertEqual([], violations)
+        violations, source = private_key_files(ROOT)
+        self.assertEqual([], violations, f"enumerated via {source}")
+
+    def test_private_key_scan_judges_tracked_files_not_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / ".gitignore").write_text("fixtures/\n.venv/\n", encoding="utf-8")
+            tracked = root / "fixtures/x.pem"
+            tracked.parent.mkdir()
+            tracked.write_text("not a key\n", encoding="utf-8")
+            untracked = root / ".venv/lib/x/cacert.pem"
+            untracked.parent.mkdir(parents=True)
+            untracked.write_text("vendored bundle\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "-C", str(root), "add", "-f", "fixtures/x.pem"],
+                check=True,
+            )
+
+            violations, source = private_key_files(root)
+
+        self.assertEqual("git ls-files (tracked)", source)
+        self.assertEqual(["fixtures/x.pem"], violations)
+
+    def test_private_key_scan_fallback_without_git(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in (
+                "fixtures/x.pem",
+                "certs/y.KEY",
+                ".venv/lib/x/cacert.pem",
+                ".git/objects/z.pem",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x\n", encoding="utf-8")
+
+            violations, source = private_key_files(root, git=str(root / "no-git"))
+
+        self.assertIn("rglob fallback excluding .git and .venv", source)
+        self.assertEqual(["certs/y.KEY", "fixtures/x.pem"], violations)
 
     def test_publication_contract_has_rollback(self) -> None:
         contract = (ROOT / ".l9/publication-contract.yaml").read_text(encoding="utf-8")
