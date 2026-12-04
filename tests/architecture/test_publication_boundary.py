@@ -134,5 +134,30 @@ class PublicationBoundaryTests(unittest.TestCase):
         )
 
 
+class PublicationBoundaryAuditTests(unittest.TestCase):
+    """Auditor findings for lane INT-DEEP (CI-CONSTELLATION v4), added by the auditor.
+
+    The builder must not edit, move or delete this class; fix the scan above.
+    """
+
+    def test_root_inside_a_foreign_repository_is_not_vacuously_clean(self) -> None:
+        # A tree that sits untracked inside another repository (a source
+        # archive extracted into a workspace checkout): git ls-files succeeds
+        # and lists nothing, so a private key on disk would read as clean. The
+        # base rglob scan caught it; git did not enumerate this tree, so the
+        # scan must fall back, or otherwise still report the key.
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(outer)], check=True)
+            root = outer / "pkg"
+            key = root / "certs/server.key"
+            key.parent.mkdir(parents=True)
+            key.write_text("not a real key\n", encoding="utf-8")
+
+            violations, source = private_key_files(root)
+
+        self.assertEqual(["certs/server.key"], violations, f"enumerated via {source}")
+
+
 if __name__ == "__main__":
     unittest.main()
