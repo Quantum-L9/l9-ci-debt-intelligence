@@ -11,9 +11,10 @@ An event becomes an Outcome only when all of the following hold:
 * it is an LSP telemetry event (the only producer whose events name a pack and
   a rule today); every other producer is refused as unattributable;
 * it is committed in the corpus: its `cr_` record exists with the same payload
-  hash and has not been superseded. The corpus keeps only a content hash, so
-  the delivered document is re-presented and checked against it, never trusted
-  on its own;
+  hash and has not been superseded, either on the record or through the
+  append-only correction history. The corpus keeps only a content hash, so the
+  delivered document is re-presented and checked against it, and an envelope
+  must be exactly the projection of its own payload, never trusted on its own;
 * it passes the corpus redaction inspection again;
 * its pack id, pack version and canonical rule id resolve in a catalog built
   from `defense-pack.json` documents the pack assembler produced, with each
@@ -46,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from l9_debt_intelligence.contracts.errors import ContractError
+from l9_debt_intelligence.ingestion.corrections import derived_superseded_by
 from l9_debt_intelligence.ingestion.identity import record_id
 from l9_debt_intelligence.ingestion.lsp_telemetry import (
     PRODUCER_CONTRACT as LSP_PRODUCER_CONTRACT,
@@ -246,10 +248,40 @@ class OutcomeMaterializer:
             except ContractError as error:
                 raise _NotEligible("invalid_producer_event") from error
         if schema == CORPUS_EVENT_CONTRACT:
-            return dict(document)
+            return self._canonical_envelope(document)
         raise _NotEligible("unsupported_document")
 
-    def _committed(self, envelope: dict[str, Any]) -> dict[str, Any]:
+    def _canonical_envelope(self, envelope: Mapping[str, Any]) -> dict[str, Any]:
+        """Bind an LSP corpus envelope to the producer document it carries.
+
+        The corpus record id covers the payload hash but not envelope metadata
+        such as `event_id` or `event_time`, so an envelope is accepted only if
+        it is exactly the projection of its own payload. A re-keyed or re-timed
+        envelope would otherwise mint a second Outcome for one committed event.
+        Other producers' envelopes pass through to be refused as unattributable.
+        """
+        if (
+            envelope.get("producer_id") != LSP_PRODUCER_ID
+            or envelope.get("producer_contract") != LSP_PRODUCER_CONTRACT
+        ):
+            return dict(envelope)
+        payload = envelope.get("payload")
+        if not isinstance(payload, Mapping):
+            raise _NotEligible("malformed_corpus_event")
+        try:
+            canonical = self._telemetry.project(payload)
+            matches = normalize_event(dict(envelope)) == normalize_event(canonical)
+        except (ContractError, NormalizationError) as error:
+            raise _NotEligible("invalid_producer_event") from error
+        if not matches:
+            raise _NotEligible("envelope_not_canonical")
+        return canonical
+
+    def _committed(
+        self,
+        envelope: dict[str, Any],
+        superseded: Mapping[str, str],
+    ) -> dict[str, Any]:
         try:
             normalized = normalize_event(envelope)
             payload_hash = normalized_payload_hash(normalized)
@@ -267,7 +299,9 @@ class OutcomeMaterializer:
             raise _NotEligible("not_in_corpus")
         if record.get("payload_reference", {}).get("content_hash") != payload_hash:
             raise _NotEligible("corpus_payload_mismatch")
-        if record.get("superseded_by") is not None:
+        # Records are write-once; supersession lives in append-only correction
+        # events, reconstructed the same way snapshots reconstruct it.
+        if record.get("superseded_by") is not None or corpus_record_id in superseded:
             raise _NotEligible("corpus_record_superseded")
         if not assess_redaction(normalized).safe:
             raise _NotEligible("redaction_required")
@@ -324,11 +358,21 @@ class OutcomeMaterializer:
             "limitations": sorted(limitations),
         }
 
-    def materialize_one(self, document: Mapping[str, Any]) -> Disposition:
+    def _superseded(self) -> dict[str, str]:
+        return derived_superseded_by(self._corpus.root)
+
+    def materialize_one(
+        self,
+        document: Mapping[str, Any],
+        *,
+        superseded: Mapping[str, str] | None = None,
+    ) -> Disposition:
         event_id = _text(document.get("event_id"))
+        if superseded is None:
+            superseded = self._superseded()
         try:
             envelope = self._envelope(document)
-            normalized = self._committed(envelope)
+            normalized = self._committed(envelope, superseded)
             event = self._outcome_event(normalized)
             try:
                 outcome = self._validator.validate(event)
@@ -347,7 +391,11 @@ class OutcomeMaterializer:
         )
 
     def materialize(self, documents: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-        dispositions = [self.materialize_one(document) for document in documents]
+        superseded = self._superseded()
+        dispositions = [
+            self.materialize_one(document, superseded=superseded)
+            for document in documents
+        ]
         counts = {"accepted": 0, "duplicate": 0, "not_eligible": 0}
         reasons: dict[str, int] = {}
         for item in dispositions:

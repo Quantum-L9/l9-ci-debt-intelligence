@@ -37,8 +37,13 @@ from l9_debt_intelligence.historical.bootstrap import repository_root
 from l9_debt_intelligence.ingestion.historical_resolution import (
     HistoricalResolutionAdapter,
 )
+from l9_debt_intelligence.ingestion.identity import record_id
 from l9_debt_intelligence.ingestion.learning import HISTORICAL_CONTRACT
 from l9_debt_intelligence.ingestion.lsp_telemetry import LspTelemetryAdapter
+from l9_debt_intelligence.ingestion.normalization import (
+    normalize_event,
+    normalized_payload_hash,
+)
 from l9_debt_intelligence.ingestion.service import IngestionService
 from l9_debt_intelligence.ingestion.storage import FilesystemCorpusStore
 from l9_debt_intelligence.publication.assembler import assemble_pack
@@ -366,6 +371,58 @@ class OutcomeMaterializationTests(unittest.TestCase):
         self.assertEqual(1, again["counts"]["duplicate"])
         self.assertEqual(1, len(self.store.load()))
         self.assertEqual(1, len(list(self.store.records.glob("outcome_*.json"))))
+
+    def test_reissued_envelope_cannot_mint_a_second_outcome(self) -> None:
+        # Review finding (P1): the corpus record id covers the payload hash but
+        # not envelope metadata, so a re-keyed or re-timed envelope must not be
+        # admitted as a distinct outcome of the same committed event.
+        document = self.commit(self.event())
+        envelope = LspTelemetryAdapter().project(document)
+        self.assertEqual("accepted", self.only(envelope)["status"])
+        for field, value in (
+            ("event_id", "lsp_evt_reissued"),
+            ("event_time", "2026-12-01T00:00:00Z"),
+        ):
+            with self.subTest(field=field):
+                result = self.materializer.materialize(
+                    [dict(envelope, **{field: value})]
+                )
+                self.assertEqual(
+                    "envelope_not_canonical", result["dispositions"][0]["reason"]
+                )
+        self.assertEqual(1, len(self.store.load()))
+        self.assertEqual(document["event_id"], self.store.load()[0]["event_id"])
+
+    def test_corrected_record_is_not_eligible_and_replacement_is(self) -> None:
+        # Review finding (P2): supersession lives in append-only correction
+        # events, not on the write-once record.
+        original = self.commit(self.event("lsp_evt_original"))
+        replacement = self.commit(self.event("lsp_evt_replacement"))
+        envelope = LspTelemetryAdapter().project(original)
+        normalized = normalize_event(envelope)
+        target = record_id(
+            producer_id=normalized["producer_id"],
+            producer_contract=normalized["producer_contract"],
+            event_class=normalized["event_class"],
+            snapshot_or_run_id=normalized["snapshot_or_run_id"],
+            payload_hash=normalized_payload_hash(normalized),
+        )
+        self.service.record_correction(
+            target_record_id=target,
+            replacement_event_id="lsp_evt_replacement",
+            reason="producer reissued the event",
+            issued_at="2026-11-25T00:00:00Z",
+            issuer="test",
+        )
+        result = self.materializer.materialize([original, replacement])
+        self.assertEqual(
+            ["not_eligible", "accepted"],
+            [item["status"] for item in result["dispositions"]],
+        )
+        self.assertEqual(
+            "corpus_record_superseded", result["dispositions"][0]["reason"]
+        )
+        self.assertEqual(1, len(self.store.load()))
 
     # -- M04: privacy boundary -------------------------------------------------
 
