@@ -17,10 +17,10 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from l9_debt_intelligence.analytics.builder import build_analytics
 from l9_debt_intelligence.cli import main
@@ -350,7 +350,7 @@ class OutcomeMaterializationTests(unittest.TestCase):
             real_fsync(descriptor)
 
         with (
-            mock.patch(
+            unittest.mock.patch(
                 "l9_debt_intelligence.effectiveness.storage.os.fsync",
                 side_effect=crash_on_ledger,
             ),
