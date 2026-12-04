@@ -394,9 +394,10 @@ class OutcomeMaterializationTests(unittest.TestCase):
         )
 
     def test_nested_secret_is_never_admitted(self) -> None:
-        document = self.event(
-            context={"authorization": "Bearer abcdefghijklmnopqrstuvwxyz"}
-        )
+        # Assembled at runtime so no credential-shaped literal is committed;
+        # the value still matches the corpus redaction bearer pattern.
+        credential = " ".join(("Bearer", "z" * 26))
+        document = self.event(context={"authorization": credential})
         result = self.service.ingest(LspTelemetryAdapter().project(document))
         self.assertEqual("quarantined", result.status)
         self.assert_not_eligible(document, "not_in_corpus")
