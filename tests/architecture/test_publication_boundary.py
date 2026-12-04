@@ -12,34 +12,45 @@ PRIVATE_KEY_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx"})
 UNTRACKED_FALLBACK_EXCLUDES = frozenset({".git", ".venv"})
 
 
+def _rglob_fallback(root: Path, reason: str) -> tuple[list[Path], str]:
+    files = [
+        path
+        for path in root.rglob("*")
+        if path.is_file()
+        and not UNTRACKED_FALLBACK_EXCLUDES.intersection(path.relative_to(root).parts)
+    ]
+    return files, f"rglob fallback excluding .git and .venv ({reason})"
+
+
 def repository_files(root: Path, git: str = "git") -> tuple[list[Path], str]:
     """Return the repository's files and how they were enumerated.
 
     The repository is what git tracks (``git ls-files -z``), not whatever the
     working directory holds: ``Repo.mk`` builds ``.venv`` inside the checkout,
-    and its vendored ``cacert.pem`` is not a repository file. Only when git
-    cannot enumerate the tree does this fall back to walking it, excluding
-    ``.git`` and ``.venv``, and the returned source says so.
+    and its vendored ``cacert.pem`` is not a repository file. Git is trusted
+    only when ``root`` is itself the top of a git work tree; a tree git does
+    not enumerate (no git, not a repository, or a directory untracked inside
+    another repository, where ``ls-files`` succeeds and lists nothing) falls
+    back to walking it, excluding ``.git`` and ``.venv``, and the returned
+    source says so.
     """
     try:
+        toplevel = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--show-toplevel"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
         listed = subprocess.run(
             [git, "-C", str(root), "ls-files", "-z"],
             check=True,
             capture_output=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
-        files = [
-            path
-            for path in root.rglob("*")
-            if path.is_file()
-            and not UNTRACKED_FALLBACK_EXCLUDES.intersection(
-                path.relative_to(root).parts
-            )
-        ]
-        return (
-            files,
-            "rglob fallback excluding .git and .venv "
-            f"(git ls-files unavailable: {exc})",
+        return _rglob_fallback(root, f"git ls-files unavailable: {exc}")
+    if Path(toplevel).resolve() != root.resolve():
+        return _rglob_fallback(
+            root, f"root is not a git work tree top-level; git top-level is {toplevel}"
         )
     files = [
         root / name.decode("utf-8", "surrogateescape")
