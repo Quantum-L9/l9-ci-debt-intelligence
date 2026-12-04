@@ -32,7 +32,7 @@ permissions:
 jobs:
   feedback:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@fbad19417f635fedef7d9901b1d95de06501d2e4
+    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@a0c000ca9ca0fdccc8f61e47c4f731915679c8a2
     with:
       run-id: ${{ github.event.workflow_run.id }}
       attempt-number: ${{ github.event.workflow_run.run_attempt }}
