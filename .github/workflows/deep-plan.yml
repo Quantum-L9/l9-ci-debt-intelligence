@@ -141,5 +141,7 @@ jobs:
           python-version: "3.12"
       - name: make setup
         run: make setup
+      - name: Install Semgrep (isolated)
+        run: pipx install semgrep==1.186.0
       - name: make test
         run: make test
