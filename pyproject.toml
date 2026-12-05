@@ -17,7 +17,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<9", "ruff>=0.9,<1"]
+dev = [
+  "pytest>=8,<9",
+  "ruff>=0.9,<1",
+  # Public l9_ci.evaluation (ADR 0026) for compile-time regression of SDK rule
+  # references (INT-EMIT). Pinned to SDK main e6db9e72 (2.1.0), which PyPI
+  # does not carry. Semgrep 1.186.0 cannot share this environment (it needs
+  # jsonschema 4.25.x, the SDK pins 4.26.0); it is installed in isolation.
+  "l9-ci @ git+https://github.com/Quantum-L9/l9-ci-sdk@e6db9e7281e370b50ad0b26fb329b2b4a1b18031",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -41,6 +49,10 @@ ignore_missing_imports = true
 
 [project.scripts]
 l9-intelligence = "l9_debt_intelligence.cli:main"
+
+[tool.hatch.metadata]
+# Needed only for the dev-extra git pin of l9-ci above.
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/l9_debt_intelligence"]
