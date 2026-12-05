@@ -92,7 +92,11 @@ def ndjson(documents: list[dict[str, Any]]) -> bytes:
 
 
 def batch_headers(*, token: str = TOKEN) -> dict[str, str]:
-    """Exactly the headers `TelemetryTransport` sends."""
+    """The headers `TelemetryTransport` sends, minus `Content-Encoding: gzip`.
+
+    These tests post the plain body; `test_http_ingress_encoding` covers the
+    gzip body the transport actually sends.
+    """
     return {
         "Content-Type": "application/x-ndjson",
         "Authorization": f"Bearer {token}",
