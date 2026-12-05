@@ -13,9 +13,14 @@ fight the producer's outbox rather than serve it.
 flushes the local spool as `application/x-ndjson`, one canonical
 `l9.telemetry-event/v1` document per line. There is no per-line header, so the
 event's own `event_id` carries identity and the corpus store absorbs replays.
-A batch with any rejected line answers 422 so the producer retries the batch
-and the accepted lines dedupe, rather than acknowledging a partial batch that
-dropped part of itself.
+The LSP gzips each batch and says so with `Content-Encoding: gzip`; the
+ingress decodes it before anything else reads the body (see `_decode_body`).
+
+A batch with any rejected line answers 422. A 422 is a permanent rejection of
+malformed content, not a retry signal: both producers treat it as permanent and
+dead-letter the request, so one rejected line drops the whole batch. Lines that
+were accepted before the rejection stay stored, and a later replay of them
+dedupes against the corpus.
 
 The layer owns no learning logic. It authenticates, bounds the body, checks the
 idempotency header against the document that carries it, and hands the result
@@ -41,6 +46,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -64,6 +70,12 @@ DEFAULT_PATH = "/api/v1/events"
 # feedback event is a few kilobytes. This bound exists to refuse abuse, not to
 # constrain legitimate producer growth.
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+
+#: The only content codings the ingress decodes. ``identity`` is the RFC 9110
+#: name for "no coding". Anything else is refused with 415 rather than read as
+#: if it were plain, because an unknown coding cannot be validated.
+_IDENTITY_CODINGS = frozenset({"", "identity"})
+_GZIP_CODING = "gzip"
 
 #: A batch response reports at most this many per-event results. The counts are
 #: always complete; the list is bounded so one pathological batch cannot make
@@ -163,6 +175,10 @@ class FeedbackIngress:
             return _error(401, "bearer authentication failed")
         if len(body) > self._max_body_bytes:
             return _error(413, "payload too large")
+        decoded = self._decode_body(headers, body)
+        if isinstance(decoded, IngressResponse):
+            return decoded
+        body = decoded
         content_type = self._header(headers, "Content-Type") or ""
         if content_type.split(";", 1)[0].strip().lower() == "application/x-ndjson":
             return self._handle_batch(body)
@@ -206,6 +222,47 @@ class FeedbackIngress:
             document=result.as_dict(),
         )
 
+    def _decode_body(
+        self,
+        headers: Mapping[str, str],
+        body: bytes,
+    ) -> bytes | IngressResponse:
+        """Undo the request's content coding, bounded by the body-size limit.
+
+        The limit applies to the decoded size: a few kilobytes of gzip can
+        expand to gigabytes, so decompression stops one byte past the limit and
+        the request is refused with 413 rather than buffered. An unknown or
+        stacked coding answers 415, and a stream that is not valid gzip answers
+        400; neither is retried by either producer.
+        """
+        coding = (self._header(headers, "Content-Encoding") or "").strip().lower()
+        if coding in _IDENTITY_CODINGS:
+            return body
+        if coding != _GZIP_CODING:
+            return _error(415, "unsupported Content-Encoding")
+        return self._gunzip(body)
+
+    def _gunzip(self, body: bytes) -> bytes | IngressResponse:
+        limit = self._max_body_bytes
+        output = bytearray()
+        remaining = body
+        # A gzip body may hold several members back to back (RFC 1952 2.2);
+        # each is decoded in turn, and the bound covers all of them together.
+        while True:
+            decoder = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+            try:
+                chunk = decoder.decompress(remaining, limit - len(output) + 1)
+            except zlib.error:
+                return _error(400, "body is not a valid gzip stream")
+            output += chunk
+            if len(output) > limit or decoder.unconsumed_tail:
+                return _error(413, "decompressed payload too large")
+            if not decoder.eof:
+                return _error(400, "body is not a valid gzip stream")
+            remaining = decoder.unused_data
+            if not remaining:
+                return bytes(output)
+
     def _ingest_telemetry(self, document: dict[str, Any]) -> IngressResponse:
         try:
             envelope = self._telemetry.project(document)
@@ -226,10 +283,10 @@ class FeedbackIngress:
         The LSP transport spools events and flushes them as newline-delimited
         canonical JSON. There is no per-line header, so the event's own
         `event_id` carries identity and the corpus store absorbs duplicates on
-        replay. A batch containing any rejected document answers 422: the
-        producer retries the whole batch and the accepted documents dedupe,
-        which is safer than acknowledging a batch that silently dropped part
-        of itself.
+        replay. A batch containing any rejected document answers 422, which is
+        a permanent rejection: the producer dead-letters the whole batch rather
+        than retrying it. Acknowledging the batch instead would hide the
+        rejected lines.
         """
         try:
             text = body.decode("utf-8")
