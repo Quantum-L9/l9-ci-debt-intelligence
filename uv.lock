@@ -1,6 +1,10 @@
 version = 1
 revision = 3
 requires-python = ">=3.11"
+resolution-markers = [
+    "python_full_version >= '3.12'",
+    "python_full_version < '3.12'",
+]
 
 [[package]]
 name = "attrs"
@@ -247,6 +251,16 @@ wheels = [
 ]
 
 [[package]]
+name = "l9-ci"
+version = "2.1.0"
+source = { git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=e6db9e7281e370b50ad0b26fb329b2b4a1b18031#e6db9e7281e370b50ad0b26fb329b2b4a1b18031" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "pyyaml" },
+    { name = "referencing" },
+]
+
+[[package]]
 name = "l9-ci-debt-intelligence"
 version = "0.2.0"
 source = { editable = "." }
@@ -260,6 +274,7 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "l9-ci", marker = "python_full_version >= '3.12'" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -269,6 +284,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=43,<51" },
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "jsonschema", specifier = ">=4.23,<5" },
+    { name = "l9-ci", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=e6db9e7281e370b50ad0b26fb329b2b4a1b18031" },
     { name = "pyarrow", specifier = ">=17,<20" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8,<9" },
     { name = "pyyaml", specifier = ">=6.0,<7" },
