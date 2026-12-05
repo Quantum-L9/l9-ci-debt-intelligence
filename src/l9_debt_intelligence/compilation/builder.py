@@ -27,9 +27,12 @@ from .emitters import (
 from .regression import (
     SDK_RULE_REFERENCES,
     SEMGREP_REFERENCE_KIND,
+    UNKNOWN_PROVENANCE,
     Evaluator,
+    default_evaluator,
     evaluate_reference,
     held_out_fixtures,
+    installed_sdk_provenance,
 )
 
 COMPILER_VERSION = f"l9-intelligence/{__version__}"
@@ -59,14 +62,80 @@ def build_compilation(
     analysis_path: Path,
     compilation_root: Path,
     evaluator: Evaluator | None = None,
+    evaluator_provenance: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     verification = verify_analytics(analysis_path)
     candidates = extract_candidates(analysis_path)
+    if evaluator is None:
+        evaluator = default_evaluator()
+        provenance = installed_sdk_provenance()
+    else:
+        provenance = dict(evaluator_provenance or UNKNOWN_PROVENANCE)
+    # Regression runs before anything is written: its outcome is part of the
+    # compilation's identity, so a compile whose evaluator was unavailable and
+    # a retry after it recovers are different compilations, not a collision.
+    fixtures: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    executability_rows: list[dict[str, Any]] = []
+    references: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for candidate in candidates:
+        if candidate["candidate_kind"] != SEMGREP_REFERENCE_KIND:
+            # D22 / K08: a fingerprint is not a rule. No rule artifact and no
+            # fixture is written, so nothing can confirm it or pack it.
+            executability_rows.append(
+                executability(
+                    candidate,
+                    status="not_executable",
+                    reason=NOT_EXECUTABLE_FINGERPRINT,
+                )
+            )
+            continue
+        # A reference is executable only by being executed: its rule runs on
+        # reviewed held-out sources through the public SDK evaluator, whatever
+        # the candidate's score.
+        canonical = candidate["match_contract"]["canonical_rule_id"]
+        candidate_fixtures = held_out_fixtures(candidate)
+        candidate_results = evaluate_reference(
+            {
+                "candidate_id": candidate["candidate_id"],
+                "canonical_rule_id": canonical,
+                "ruleset": SDK_RULE_REFERENCES[canonical]["ruleset"],
+            },
+            candidate_fixtures,
+            evaluator=evaluator,
+        )
+        fixtures.extend(
+            {key: value for key, value in fixture.items() if key != "content"}
+            for fixture in candidate_fixtures
+        )
+        results.extend(candidate_results)
+        not_run = [item for item in candidate_results if item["reason"]]
+        if not_run:
+            executability_rows.append(
+                executability(
+                    candidate,
+                    status="not_executable",
+                    reason=(
+                        "regression_not_run: "
+                        + "; ".join(sorted({str(item["reason"]) for item in not_run}))
+                    ),
+                )
+            )
+            continue
+        executability_rows.append(
+            executability(candidate, status="executable", reason=None)
+        )
+        references.append((candidate, candidate_results))
     identity = {
         "compiler_version": COMPILER_VERSION,
         "source_snapshot_id": verification["source_snapshot_id"],
         "analysis_run_id": verification["analysis_run_id"],
         "candidate_ids": [candidate["candidate_id"] for candidate in candidates],
+        "executability": sorted(
+            (row["candidate_id"], row["status"], row["reason"] or "")
+            for row in executability_rows
+        ),
+        "evaluator_provenance": provenance,
     }
     compilation_id = namespaced_document_hash(
         "compile_",
@@ -104,67 +173,13 @@ def build_compilation(
                 "invariants": invariants,
             },
         )
-        fixtures: list[dict[str, Any]] = []
-        results: list[dict[str, Any]] = []
-        executability_rows: list[dict[str, Any]] = []
-        for candidate in candidates:
-            if candidate["candidate_kind"] != SEMGREP_REFERENCE_KIND:
-                # D22 / K08: a fingerprint is not a rule. No rule artifact and
-                # no fixture is written, so nothing can confirm it or pack it.
-                executability_rows.append(
-                    executability(
-                        candidate,
-                        status="not_executable",
-                        reason=NOT_EXECUTABLE_FINGERPRINT,
-                    )
-                )
-                continue
-            # A reference is executable only by being executed: its rule runs
-            # on reviewed held-out sources through the public SDK evaluator,
-            # whatever the candidate's score.
-            candidate_fixtures = held_out_fixtures(candidate)
-            candidate_results = evaluate_reference(
-                {
-                    "candidate_id": candidate["candidate_id"],
-                    "canonical_rule_id": (
-                        candidate["match_contract"]["canonical_rule_id"]
-                    ),
-                    "ruleset": SDK_RULE_REFERENCES[
-                        candidate["match_contract"]["canonical_rule_id"]
-                    ]["ruleset"],
-                },
-                candidate_fixtures,
-                evaluator=evaluator,
-            )
-            fixtures.extend(
-                {key: value for key, value in fixture.items() if key != "content"}
-                for fixture in candidate_fixtures
-            )
-            results.extend(candidate_results)
-            not_run = [item for item in candidate_results if item["reason"]]
-            if not_run:
-                executability_rows.append(
-                    executability(
-                        candidate,
-                        status="not_executable",
-                        reason=(
-                            "regression_not_run: "
-                            + "; ".join(
-                                sorted({str(item["reason"]) for item in not_run})
-                            )
-                        ),
-                    )
-                )
-                continue
-            executability_rows.append(
-                executability(candidate, status="executable", reason=None)
-            )
+        for candidate, candidate_results in references:
             artifact_hashes[f"semgrep-references/{candidate['candidate_id']}"] = (
                 write_json(
                     temporary
                     / "semgrep-references"
                     / f"{candidate['candidate_id']}.json",
-                    semgrep_reference(candidate, candidate_results),
+                    semgrep_reference(candidate, candidate_results, provenance),
                 )
             )
         artifact_hashes["executability"] = write_json(

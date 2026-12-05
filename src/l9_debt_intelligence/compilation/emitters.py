@@ -67,6 +67,7 @@ def executability(
 def semgrep_reference(
     candidate: dict[str, Any],
     results: list[dict[str, Any]],
+    provenance: dict[str, str | None],
 ) -> dict[str, Any]:
     """The executable artifact of a reference candidate (Path A).
 
@@ -87,7 +88,10 @@ def semgrep_reference(
         "evaluator": "l9_ci.evaluation.evaluate_source",
         "ruleset": reference["ruleset"],
         "pack": None,
-        "sdk": {"version": SDK_VERSION, "revision": SDK_REVISION},
+        "sdk": {
+            "pinned": {"version": SDK_VERSION, "revision": SDK_REVISION},
+            "executed": dict(provenance),
+        },
         "provider_versions": provider_versions,
         "ruleset_digest": None,
         "state": "candidate",
@@ -108,6 +112,23 @@ def semgrep_reference(
             "recurrence_fingerprint": candidate["recurrence_fingerprint"],
         },
         "limitations": sorted(
-            {*reference["coverage_limitations"], RULESET_DIGEST_UNAVAILABLE}
+            {
+                *reference["coverage_limitations"],
+                RULESET_DIGEST_UNAVAILABLE,
+                *_provenance_limitations(provenance),
+            }
         ),
     }
+
+
+def _provenance_limitations(provenance: dict[str, str | None]) -> list[str]:
+    """Say when the SDK that ran cannot be shown to be the pinned one."""
+    executed = provenance.get("revision")
+    if executed is None:
+        return [
+            "sdk provenance unknown: the executing SDK recorded no revision; "
+            f"pinned {SDK_REVISION}"
+        ]
+    if executed != SDK_REVISION:
+        return [f"sdk provenance: executed {executed}, pinned {SDK_REVISION}"]
+    return []

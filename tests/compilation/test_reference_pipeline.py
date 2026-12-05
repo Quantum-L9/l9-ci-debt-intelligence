@@ -99,9 +99,7 @@ def _ingest_repairs(service: IngestionService) -> None:
         service.ingest(adapter.project(_repair(index)))
 
 
-def _compile(
-    workspace: Path, *, repairs: bool, evaluator: Evaluator | None = None
-) -> Path:
+def _analysis(workspace: Path, *, repairs: bool) -> Path:
     service = _service(workspace)
     _ingest_real_sdk_finding(service)
     if repairs:
@@ -113,8 +111,18 @@ def _compile(
         snapshot_path=Path(snapshot.snapshot_path),
         analytics_root=workspace / "analysis",
     )
+    return Path(analysis["analysis_path"])
+
+
+def _compile(
+    workspace: Path,
+    *,
+    repairs: bool,
+    evaluator: Evaluator | None = None,
+    analysis: Path | None = None,
+) -> Path:
     compilation = build_compilation(
-        analysis_path=Path(analysis["analysis_path"]),
+        analysis_path=analysis or _analysis(workspace, repairs=repairs),
         compilation_root=workspace / "compilation",
         evaluator=evaluator,
     )
@@ -169,6 +177,19 @@ class RealEvaluatorTests(unittest.TestCase):
             )
             self.assertEqual("l9-baseline", reference["ruleset"])
             self.assertIsNone(reference["pack"])
+            # Review finding: the reference names the SDK that actually ran,
+            # read from its install record, not the pin it was built against.
+            self.assertEqual(
+                "e6db9e7281e370b50ad0b26fb329b2b4a1b18031",
+                reference["sdk"]["executed"]["revision"],
+            )
+            self.assertEqual(
+                reference["sdk"]["pinned"]["revision"],
+                reference["sdk"]["executed"]["revision"],
+            )
+            self.assertFalse(
+                any("sdk provenance" in item for item in reference["limitations"])
+            )
             self.assertEqual(
                 ["passed", "passed", "passed"],
                 [item["status"] for item in reference["held_out_results"]],
@@ -240,6 +261,70 @@ class FailClosedTests(unittest.TestCase):
             self.assertEqual("valid", verify_compilation(compilation)["status"])
             with self.assertRaises(PublicationGateError):
                 _assemble(compilation, Path(directory) / "packs")
+
+    def test_an_injected_evaluator_never_inherits_the_pinned_provenance(
+        self,
+    ) -> None:
+        def detects(path: str, content: str, ruleset: str) -> _Evaluation:
+            hit = "except Exception:" in content
+            return _Evaluation(
+                complete=True,
+                findings=(_Finding(CLASS),) if hit else (),
+                provider_version="stub",
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            compilation = _compile(Path(directory), repairs=True, evaluator=detects)
+            [candidate] = [
+                item
+                for item in _references(compilation)
+                if item["state"] == "promotion_eligible"
+            ]
+            reference = _json(
+                compilation / "semgrep-references" / f"{candidate['candidate_id']}.json"
+            )
+            self.assertIsNone(reference["sdk"]["executed"]["revision"])
+            self.assertIn(
+                "sdk provenance unknown",
+                " ".join(reference["limitations"]),
+            )
+
+    def test_recompiling_after_the_evaluator_recovers_is_not_a_collision(
+        self,
+    ) -> None:
+        # Review finding: the evaluation outcome is part of the compilation
+        # identity, so a retry after recovery is a new compilation.
+        def unavailable(path: str, content: str, ruleset: str) -> _Evaluation:
+            return _Evaluation(
+                complete=False, limitations=("Semgrep is not installed",)
+            )
+
+        def detects(path: str, content: str, ruleset: str) -> _Evaluation:
+            hit = "except Exception:" in content
+            return _Evaluation(
+                complete=True,
+                findings=(_Finding(CLASS),) if hit else (),
+                provider_version="stub",
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            analysis = _analysis(workspace, repairs=True)
+            first = _compile(
+                workspace, repairs=True, evaluator=unavailable, analysis=analysis
+            )
+            second = _compile(
+                workspace, repairs=True, evaluator=detects, analysis=analysis
+            )
+            self.assertNotEqual(first.name, second.name)
+            statuses = {row["status"] for row in _executability(second).values()}
+            self.assertIn("executable", statuses)
+            self.assertEqual("valid", verify_compilation(first)["status"])
+            self.assertEqual("valid", verify_compilation(second)["status"])
+            again = _compile(
+                workspace, repairs=True, evaluator=detects, analysis=analysis
+            )
+            self.assertEqual(second, again)
 
     def test_a_rule_that_misses_its_positive_fails_the_compilation(self) -> None:
         def silent(path: str, content: str, ruleset: str) -> _Evaluation:

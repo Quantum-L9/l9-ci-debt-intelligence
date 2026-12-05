@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -11,9 +13,41 @@ SEMGREP_REFERENCE_KIND = "semgrep_reference"
 
 Evaluator = Callable[[str, str, str], Any]
 
-#: The SDK revision every reference is pinned to (main ``e6db9e72``, 2.1.0).
+#: The SDK revision the dev extra pins (main ``e6db9e72``, 2.1.0). A reference
+#: records it as the pin, beside the provenance of the SDK that actually ran.
 SDK_VERSION = "2.1.0"
 SDK_REVISION = "e6db9e7281e370b50ad0b26fb329b2b4a1b18031"
+
+#: Provenance when the executing SDK cannot be identified: unknown, never the pin.
+UNKNOWN_PROVENANCE: dict[str, str | None] = {
+    "package": None,
+    "version": None,
+    "revision": None,
+}
+
+
+def installed_sdk_provenance() -> dict[str, str | None]:
+    """Version and commit of the installed ``l9-ci`` that evaluation will run.
+
+    The commit comes from the distribution's own install record (PEP 610
+    ``direct_url.json``) and is ``None`` when the install does not record one;
+    nothing is assumed from the pin.
+    """
+    try:
+        distribution = importlib.metadata.distribution("l9-ci")
+    except importlib.metadata.PackageNotFoundError:
+        return dict(UNKNOWN_PROVENANCE)
+    revision: str | None = None
+    record = distribution.read_text("direct_url.json")
+    if record:
+        try:
+            vcs_info = json.loads(record).get("vcs_info", {})
+        except json.JSONDecodeError:
+            vcs_info = {}
+        commit = vcs_info.get("commit_id") if isinstance(vcs_info, dict) else None
+        revision = commit if isinstance(commit, str) else None
+    return {"package": "l9-ci", "version": distribution.version, "revision": revision}
+
 
 #: The public SDK API exposes no digest of a packaged ruleset, so a reference
 #: records the SDK version, profile and observed provider version instead and
@@ -95,7 +129,7 @@ def held_out_fixtures(candidate: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _default_evaluator() -> Evaluator | None:
+def default_evaluator() -> Evaluator | None:
     # Imported by name: the SDK ships no type information, and its public
     # evaluator is an optional dependency of compilation.
     try:
@@ -124,7 +158,7 @@ def evaluate_reference(
     incomplete evaluation is ``not_run`` with its reason, never a pass: a
     candidate is executable only by being executed.
     """
-    run = evaluator if evaluator is not None else _default_evaluator()
+    run = evaluator if evaluator is not None else default_evaluator()
     canonical_rule_id = str(reference["canonical_rule_id"])
     ruleset = str(reference["ruleset"])
     results: list[dict[str, Any]] = []
