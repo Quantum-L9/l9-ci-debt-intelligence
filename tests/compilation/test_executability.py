@@ -122,14 +122,19 @@ class FingerprintOnlyCandidateTests(unittest.TestCase):
         self.assertTrue(candidates, "the corpus must yield at least one candidate")
         return list(candidates)
 
+    def executability(self) -> dict[str, dict[str, Any]]:
+        catalog = _json(self.compilation / "executability.json")
+        return {row["candidate_id"]: row for row in catalog["candidates"]}
+
     def test_fingerprint_only_candidate_is_emitted_not_executable(self) -> None:
+        executability = self.executability()
         for candidate in self.candidates():
             with self.subTest(candidate=candidate["candidate_id"]):
-                executability = candidate.get("executability")
-                self.assertIsInstance(executability, dict)
-                assert isinstance(executability, dict)
-                self.assertEqual("not_executable", executability.get("status"))
-                self.assertIn("fingerprint", str(executability.get("reason")))
+                row = executability.get(candidate["candidate_id"])
+                self.assertIsInstance(row, dict)
+                assert isinstance(row, dict)
+                self.assertEqual("not_executable", row.get("status"))
+                self.assertIn("fingerprint", str(row.get("reason")))
 
     def test_no_placeholder_rule_is_emitted(self) -> None:
         for path in sorted(self.compilation.rglob("*")):
@@ -141,9 +146,9 @@ class FingerprintOnlyCandidateTests(unittest.TestCase):
     def test_regression_does_not_self_confirm_a_fingerprint(self) -> None:
         results = _json(self.compilation / "regression-results.json")["results"]
         fingerprint_only = {
-            candidate["candidate_id"]
-            for candidate in self.candidates()
-            if (candidate.get("executability") or {}).get("status") != "executable"
+            candidate_id
+            for candidate_id, row in self.executability().items()
+            if row.get("status") != "executable"
         }
         self_confirmed = [
             result["fixture_id"]

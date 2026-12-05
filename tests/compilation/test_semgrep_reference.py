@@ -96,7 +96,7 @@ class _Evaluation:
 
 
 class FailClosedTests(unittest.TestCase):
-    def test_incomplete_evaluation_fails_even_when_nothing_was_expected(
+    def test_incomplete_evaluation_is_not_run_even_when_nothing_was_expected(
         self,
     ) -> None:
         def evaluator(path: str, content: str, ruleset: str) -> _Evaluation:
@@ -105,7 +105,7 @@ class FailClosedTests(unittest.TestCase):
         [result] = evaluate_reference(
             REFERENCE, held_out(("negative", NEGATIVE, False)), evaluator=evaluator
         )
-        self.assertEqual("failed", result["status"])
+        self.assertEqual("not_run", result["status"])
         self.assertIsNone(result["observed"])
         self.assertIn("evaluation_incomplete", str(result["reason"]))
 

@@ -6,6 +6,13 @@ from l9_debt_intelligence.snapshots.hashing import (
     namespaced_document_hash,
 )
 
+from .regression import (
+    RULESET_DIGEST_UNAVAILABLE,
+    SDK_REVISION,
+    SDK_RULE_REFERENCES,
+    SDK_VERSION,
+)
+
 
 def generated_invariant(
     candidate: dict[str, Any],
@@ -35,71 +42,72 @@ def generated_invariant(
     }
 
 
-def ast_grep_rule(candidate: dict[str, Any]) -> dict[str, Any]:
+#: Why a fingerprint-only candidate is not a rule (D22, K08).
+NOT_EXECUTABLE_FINGERPRINT = (
+    "fingerprint_only: no executable SDK rule backs this candidate (D22); "
+    "emitted not_executable and never packed"
+)
+
+
+def executability(
+    candidate: dict[str, Any],
+    *,
+    status: str,
+    reason: str | None,
+) -> dict[str, Any]:
+    """One row of ``executability.json`` for one candidate."""
     return {
-        "id": candidate["candidate_id"],
-        "language": "generic",
-        "severity": "warning",
-        "message": candidate["title"],
-        "rule": {
-            "kind": "candidate_placeholder",
-            "regex": ("L9_CANDIDATE_" + candidate["recurrence_fingerprint"][:16]),
-        },
-        "metadata": {
-            "state": "candidate",
-            "blocking": False,
-            "automatic_fix": False,
-            "score": candidate["score"],
-            "source_snapshot_id": candidate["source_snapshot_id"],
-            "analysis_run_id": candidate["analysis_run_id"],
-        },
+        "candidate_id": candidate["candidate_id"],
+        "candidate_kind": candidate["candidate_kind"],
+        "status": status,
+        "reason": reason,
     }
 
 
-def sdk_architecture_contract(
+def semgrep_reference(
     candidate: dict[str, Any],
+    results: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    """The executable artifact of a reference candidate (Path A).
+
+    It names a Semgrep rule the SDK already packages and the profile that runs
+    it through ``l9_ci.evaluation.evaluate_source``; it carries no rule body,
+    so nothing here can be mistaken for a new rule or a pack rule.
+    """
+    canonical_rule_id = candidate["match_contract"]["canonical_rule_id"]
+    reference = SDK_RULE_REFERENCES[canonical_rule_id]
+    provider_versions = sorted(
+        {str(item["provider_version"]) for item in results if item["provider_version"]}
+    )
     return {
-        "schema": "l9.sdk-architecture-contract-candidate/v1",
-        "contract_id": candidate["candidate_id"],
+        "schema": "l9.semgrep-rule-reference/v1",
+        "candidate_id": candidate["candidate_id"],
+        "canonical_rule_id": canonical_rule_id,
+        "provider_rule_id": reference["provider_rule_id"],
+        "evaluator": "l9_ci.evaluation.evaluate_source",
+        "ruleset": reference["ruleset"],
+        "pack": None,
+        "sdk": {"version": SDK_VERSION, "revision": SDK_REVISION},
+        "provider_versions": provider_versions,
+        "ruleset_digest": None,
         "state": "candidate",
         "blocking": False,
-        "selector": candidate["match_contract"],
-        "expectation": {
-            "diagnostic": candidate["title"],
-            "automatic_remediation": False,
-        },
+        "automatic_fix": False,
+        "held_out_results": [
+            {
+                "fixture_id": item["fixture_id"],
+                "expected": item["expected"],
+                "observed": item["observed"],
+                "status": item["status"],
+            }
+            for item in results
+        ],
         "lineage": {
             "source_snapshot_id": candidate["source_snapshot_id"],
             "analysis_run_id": candidate["analysis_run_id"],
             "recurrence_fingerprint": candidate["recurrence_fingerprint"],
         },
+        "limitations": sorted(
+            {*reference["coverage_limitations"], RULESET_DIGEST_UNAVAILABLE}
+        ),
     }
-
-
-def regression_fixtures(
-    candidate: dict[str, Any],
-) -> list[dict[str, Any]]:
-    prefix = candidate["candidate_id"][-12:]
-    return [
-        {
-            "fixture_id": f"fixture_positive_{prefix}",
-            "candidate_id": candidate["candidate_id"],
-            "fixture_class": "positive_fixture",
-            "input": {
-                "event_class": candidate["match_contract"]["event_class"],
-                "recurrence_fingerprint": candidate["recurrence_fingerprint"],
-            },
-            "expected_match": True,
-        },
-        {
-            "fixture_id": f"fixture_negative_{prefix}",
-            "candidate_id": candidate["candidate_id"],
-            "fixture_class": "negative_fixture",
-            "input": {
-                "event_class": "unrelated_event",
-                "recurrence_fingerprint": "0" * 64,
-            },
-            "expected_match": False,
-        },
-    ]

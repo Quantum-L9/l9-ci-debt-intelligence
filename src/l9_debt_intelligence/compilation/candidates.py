@@ -8,6 +8,7 @@ from l9_debt_intelligence.snapshots.hashing import (
     namespaced_document_hash,
 )
 
+from .regression import SDK_RULE_REFERENCES, SEMGREP_REFERENCE_KIND
 from .scoring import calculate_score, candidate_state
 
 
@@ -80,19 +81,22 @@ def extract_candidates(
             repair_success_ratio=rule_effectiveness.get("success_ratio"),
             false_positive_ratio=rule_effectiveness.get("false_positive_ratio"),
         )
-        candidate_kind = (
-            "sdk_architecture_contract"
-            if event_class
-            in {
-                "gate_outcome",
-                "CI_failure_classification",
-            }
-            else "ast_grep"
-        )
-        match_contract = {
+        match_contract: dict[str, Any] = {
             "event_class": event_class,
             "recurrence_fingerprint": fingerprint,
         }
+        if (
+            isinstance(canonical_rule_id, str)
+            and canonical_rule_id in SDK_RULE_REFERENCES
+        ):
+            # Evidence names a packaged SDK rule for an accepted class: the
+            # candidate references that rule (Path A, ADR 0026 decision 2a).
+            candidate_kind = SEMGREP_REFERENCE_KIND
+            match_contract["canonical_rule_id"] = canonical_rule_id
+        elif event_class in {"gate_outcome", "CI_failure_classification"}:
+            candidate_kind = "sdk_architecture_contract"
+        else:
+            candidate_kind = "ast_grep"
         action_contract = {
             "behavior": "diagnose",
             "automatic_fix": False,
