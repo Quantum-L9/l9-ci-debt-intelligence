@@ -75,11 +75,7 @@
     "signature_metadata": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "required",
-        "algorithm",
-        "signed_value"
-      ],
+      "required": ["required", "algorithm", "signed_value"],
       "properties": {
         "required": {
           "const": true
