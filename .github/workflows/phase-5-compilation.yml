@@ -57,6 +57,8 @@ jobs:
             --disable-pip-version-check \
             --no-input \
             -r requirements/snapshot.txt
+      - name: Install Semgrep (isolated)
+        run: pipx install semgrep==1.186.0
       - name: Run complete contract suite
         run: |
           python -m pytest \
