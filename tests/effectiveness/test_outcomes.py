@@ -19,6 +19,7 @@ import tempfile
 import unittest
 import unittest.mock
 from contextlib import redirect_stdout
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,36 @@ OUTCOME_FIELDS = set(
 ) | {"outcome_id"}
 
 
+@dataclass(frozen=True)
+class _DoubleFinding:
+    canonical_rule_id: str
+
+
+@dataclass(frozen=True)
+class _DoubleEvaluation:
+    complete: bool
+    findings: tuple[_DoubleFinding, ...]
+    limitations: tuple[str, ...] = ()
+    provider_version: str | None = "test-double"
+
+
+def _executability_double(path: str, content: str, ruleset: str) -> _DoubleEvaluation:
+    """Test double for the executability boundary only.
+
+    It stands in for the SDK evaluator that decides whether the referenced
+    L9-PYTHON-BROAD-EXCEPT rule is executable, so this suite does not need
+    Semgrep. It answers deterministically for the reviewed held-out sources
+    and nothing else in this test depends on it; the INT-EMIT suite in
+    tests/compilation runs the real evaluator.
+    """
+    findings = (
+        (_DoubleFinding("L9-PYTHON-BROAD-EXCEPT"),)
+        if "except Exception:" in content
+        else ()
+    )
+    return _DoubleEvaluation(complete=True, findings=findings)
+
+
 def _historical_event(index: int) -> dict[str, Any]:
     return {
         "schema_version": HISTORICAL_CONTRACT,
@@ -70,7 +101,7 @@ def _historical_event(index: int) -> dict[str, Any]:
         "snapshot_or_run_id": f"github-run:{1000 + index}",
         "parent_event_ids": [],
         "failure": {
-            "semantic_failure_identity": "ruff::E501",
+            "semantic_failure_identity": "L9-PYTHON-BROAD-EXCEPT",
             "identity_authority": "canonical",
         },
         "intervention": None,
@@ -111,6 +142,7 @@ def _build_pack(workspace: Path) -> tuple[Path, list[dict[str, Any]]]:
     compilation = build_compilation(
         analysis_path=Path(analysis["analysis_path"]),
         compilation_root=workspace / "compilation",
+        evaluator=_executability_double,
     )
     build = assemble_pack(
         compilation_path=Path(compilation["compilation_path"]),

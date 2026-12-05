@@ -25,6 +25,7 @@ import os
 import tarfile
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,40 @@ from l9_debt_intelligence.snapshots.builder import build_snapshot
 
 ROOT = repository_root()
 SCHEMA_PATH = ROOT / "schemas/intelligence/defense-checksums.schema.json"
-RULE = "ruff::E501"
+# An accepted, executable class (D11): a pack can only carry a rule the
+# compiler executed, so the pack under test is built from repair history of
+# the referenced SDK rule rather than from a ruff::E501 fingerprint (D22).
+RULE = "L9-PYTHON-BROAD-EXCEPT"
+
+
+@dataclass(frozen=True)
+class _DoubleFinding:
+    canonical_rule_id: str
+
+
+@dataclass(frozen=True)
+class _DoubleEvaluation:
+    complete: bool
+    findings: tuple[_DoubleFinding, ...]
+    limitations: tuple[str, ...] = ()
+    provider_version: str | None = "test-double"
+
+
+def _executability_double(path: str, content: str, ruleset: str) -> _DoubleEvaluation:
+    """Test double for the executability boundary only.
+
+    It stands in for the SDK evaluator that decides whether the referenced
+    L9-PYTHON-BROAD-EXCEPT rule is executable, so this suite does not need
+    Semgrep. It answers deterministically for the reviewed held-out sources
+    and nothing else in this test depends on it; the INT-EMIT suite in
+    tests/compilation runs the real evaluator.
+    """
+    findings = (
+        (_DoubleFinding("L9-PYTHON-BROAD-EXCEPT"),)
+        if "except Exception:" in content
+        else ()
+    )
+    return _DoubleEvaluation(complete=True, findings=findings)
 
 
 def _historical_event(index: int, scope_count: int) -> dict[str, Any]:
@@ -99,6 +133,7 @@ def _build_pack(workspace: Path) -> Path:
     compilation = build_compilation(
         analysis_path=Path(analysis["analysis_path"]),
         compilation_root=workspace / "compilation",
+        evaluator=_executability_double,
     )
     build = assemble_pack(
         compilation_path=Path(compilation["compilation_path"]),
