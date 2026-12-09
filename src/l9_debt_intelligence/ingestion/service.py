@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Callable
+import hashlib
+import hmac
+import os
+import re
+import secrets
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from l9_debt_intelligence.contracts.canonical import sha256_document
+from l9_debt_intelligence.contracts.canonical import canonical_json, sha256_document
 from l9_debt_intelligence.contracts.errors import ContractError
 from l9_debt_intelligence.contracts.validator import EventValidator
 
@@ -27,10 +32,82 @@ from .normalization import (
     normalize_event,
     normalized_payload_hash,
 )
-from .redaction import assess_redaction
+from .redaction import assess_redaction, inspect_value
 from .storage import FilesystemCorpusStore
 
 Clock = Callable[[], dt.datetime]
+
+# Quarantine persists a redacted envelope only (INT-NFA-QUARANTINE-REDACT, NF-A).
+# A refused event is refused because it may carry what must not be kept, so
+# nothing the event supplied is stored: not its body, not its limitations text,
+# not its producer id or event class. What remains is the event id when it is
+# well-formed and inspection-clean, the reason and finding codes Intelligence
+# itself produced, and a keyed digest of the refused body.
+#
+# The digest key is the existing `L9_INTELLIGENCE_PATH_KEY`: Intelligence alone
+# holds it (FW-D20 binds only the pseudonym key to Core's feedback key), so no
+# producer can confirm a guessed body against a stored digest. The domain prefix
+# keeps these digests from ever equalling a path token made with the same key.
+# Without a configured key a per-process random key is used and the envelope
+# says so: the digest then joins nothing across restarts, but it never
+# degrades to a plain, confirmable hash.
+QUARANTINE_KEY_VARIABLE = "L9_INTELLIGENCE_PATH_KEY"
+_QUARANTINE_DIGEST_DOMAIN = b"l9.quarantine-body/v1\0"
+_EPHEMERAL_QUARANTINE_KEY = secrets.token_bytes(32)
+_REDACTED = "redacted"
+_WELL_FORMED_EVENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}")
+# Finding kinds `redaction.py` emits as `<kind>:<field path>`. Only the kind is
+# kept: a field path is built from the event's own keys.
+_REASON_CODE = re.compile(
+    r"(sensitive-key|sensitive-value|absolute-path|git-object-id"
+    r"|cleartext-mechanism-owner|cleartext-mechanism-evidence-ref):"
+)
+LIMITATIONS_WITHHELD = "limitations-withheld"
+EPHEMERAL_DIGEST_KEY = "body-digest-ephemeral-key"
+
+
+def _quarantine_key() -> tuple[bytes, bool]:
+    """The digest key and whether it is the per-process fallback."""
+    raw = os.environ.get(QUARANTINE_KEY_VARIABLE, "").encode("utf-8")
+    if len(raw) >= 32:
+        return raw, False
+    return _EPHEMERAL_QUARANTINE_KEY, True
+
+
+def _quarantine_digest(event: Any, key: bytes) -> str:
+    return hmac.new(
+        key,
+        _QUARANTINE_DIGEST_DOMAIN + canonical_json(event),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _quarantine_event_id(event: Any) -> str:
+    value = event.get("event_id") if isinstance(event, dict) else None
+    if (
+        isinstance(value, str)
+        and _WELL_FORMED_EVENT_ID.fullmatch(value)
+        and not inspect_value(value)
+    ):
+        return value
+    return _REDACTED
+
+
+def _quarantine_codes(limitations: Iterable[str], *, ephemeral_key: bool) -> list[str]:
+    """Finding kinds only; every other limitation is withheld, never copied."""
+    codes: set[str] = set()
+    withheld = False
+    for item in limitations:
+        match = _REASON_CODE.match(str(item))
+        if match is None:
+            withheld = True
+        else:
+            codes.add(match.group(1))
+    if withheld:
+        codes.add(LIMITATIONS_WITHHELD)
+    if ephemeral_key:
+        codes.add(EPHEMERAL_DIGEST_KEY)
+    return sorted(codes)
 
 
 def utc_now() -> dt.datetime:
@@ -297,15 +374,26 @@ class IngestionService:
         observed_at: str,
         sequence: int,
     ) -> IngestionResult:
-        event_id = str(event.get("event_id", "unknown"))
-        producer_id = str(event.get("producer_id", "unknown"))
-        event_class = str(event.get("event_class", "unknown"))
+        """Persist a redacted envelope for a refused event (NF-A).
+
+        ``event_hash`` is the caller's plain content hash. It is never persisted
+        for a refused event: a plain hash of the body lets anyone who can guess
+        the body confirm it. The stored and returned ``event_hash`` is the keyed
+        digest instead, so the ledger entry and the result still agree.
+        ``limitations`` is returned to the caller unchanged, but only finding
+        codes reach the store or the ledger.
+        """
+        del event_hash  # the plain hash is deliberately not stored
+        key, ephemeral_key = _quarantine_key()
+        digest = _quarantine_digest(event, key)
+        event_id = _quarantine_event_id(event)
+        codes = _quarantine_codes(limitations, ephemeral_key=ephemeral_key)
         quarantine_record_id = quarantine_id(
-            event_hash,
+            digest,
             reason,
         )
         observation = observation_id(
-            event_hash=event_hash,
+            event_hash=digest,
             observed_at=observed_at,
             sequence=sequence,
         )
@@ -314,13 +402,12 @@ class IngestionService:
                 "schema_version": "l9.quarantine-record/v1",
                 "quarantine_id": quarantine_record_id,
                 "event_id": event_id,
-                "event_hash": event_hash,
-                "producer_id": producer_id,
-                "event_class": event_class,
+                "event_hash": digest,
+                "producer_id": _REDACTED,
+                "event_class": _REDACTED,
                 "reason": reason,
                 "observed_at": observed_at,
-                "limitations": list(limitations),
-                "event": event,
+                "limitations": codes,
             }
         )
         self.store.append_ledger(
@@ -329,21 +416,21 @@ class IngestionService:
                 "sequence": sequence,
                 "observation_id": observation,
                 "event_id": event_id,
-                "event_hash": event_hash,
-                "producer_id": producer_id,
-                "event_class": event_class,
+                "event_hash": digest,
+                "producer_id": _REDACTED,
+                "event_class": _REDACTED,
                 "record_id": None,
                 "disposition": "quarantined",
                 "quarantine_reason": reason,
                 "observed_at": observed_at,
-                "limitations": list(limitations),
+                "limitations": codes,
             }
         )
         return IngestionResult(
             schema_version="l9.ingestion-result/v1",
             status="quarantined",
             event_id=event_id,
-            event_hash=event_hash,
+            event_hash=digest,
             record_id=None,
             quarantine_id=quarantine_record_id,
             observation_id=observation,
