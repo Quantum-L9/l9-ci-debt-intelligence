@@ -72,9 +72,9 @@ name is introduced.
 - **Why a key at all:** a plain SHA-256 of the body lets anyone who can guess
   the body, or a low-entropy part of it, confirm the guess against the stored
   digest. A keyed digest can only be checked by a key holder.
-- **Why this key:** Intelligence alone holds it. The other existing key,
-  `L9_INTELLIGENCE_PSEUDONYM_KEY`, must equal Core's
-  `L9_FEEDBACK_PSEUDONYM_KEY` (FW-D20), so producers hold it too, and a
+- **Why this key:** Intelligence alone holds it. The only other existing
+  Intelligence key is the repository-pseudonym one. FW-D20 requires that one
+  to equal Core's feedback pseudonym key, so producers hold it too, and a
   producer could then confirm a body against a stored digest.
 - **Domain separation:** the `l9.quarantine-body/v1\0` prefix keeps a
   quarantine digest from ever equalling a path token made with the same key.
