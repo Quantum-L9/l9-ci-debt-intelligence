@@ -37,7 +37,7 @@ The counterexample against (b) and (c) is under "Recommendation".
 | Quantum-L9/Cursor-Governance pack | `d999f5b5` | campaign `docs/campaigns/12-03-26/ci-constellation-operational-convergence-v4/` |
 
 Coding-agent projection: `l9.projection/coding-agent-execution@1`, ADMITTED_AND_CURRENT, bundle `@acbd296b0714`,
-source `.github@ec3f5c67`. L9-OWNER-001 (one authoritative owner per concept) is what decides F6.
+source `.github@ec3f5c67`. L9-OWNER-001 (one authoritative owner per concept) decides option (c) in the option table.
 
 ## Findings
 
