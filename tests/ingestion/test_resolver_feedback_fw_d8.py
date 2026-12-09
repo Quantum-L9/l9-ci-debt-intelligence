@@ -265,7 +265,18 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(base_record_bytes(), stored)
 
     def test_new_representations_are_accepted_stored_and_verifiable(self) -> None:
-        for name in NEW_REPRESENTATIONS:
+        """FW-M4 (#132): a cleartext mechanism is refused; the rest are stored.
+
+        The Resolver's ``feedback-event-mechanism.valid.json`` names its gate
+        owner and run in cleartext, so ingestion quarantines it with #132's
+        reason (``sensitive_content``, one finding per field, never the
+        value) and writes no record. Every non-identifying representation is
+        accepted, stored and verifiable.
+        """
+        cleartext = "resolver-989def3/feedback-event-mechanism.valid.json"
+        admitted = [name for name in NEW_REPRESENTATIONS if name != cleartext]
+        self.assertEqual(len(NEW_REPRESENTATIONS) - 1, len(admitted))
+        for name in admitted:
             with self.subTest(fixture=name):
                 native = load(name)
                 result = self.service.ingest(self.adapter.project(native))
@@ -275,9 +286,39 @@ class StorageTests(unittest.TestCase):
                 )
                 self.assertEqual(native["event_id"], record["source_event_id"])
                 self.assertEqual(native["limitations"], record["limitations"])
+
+        refused = self.service.ingest(self.adapter.project(load(cleartext)))
+        self.assertEqual("quarantined", refused.status)
+        self.assertIsNone(refused.record_id)
+        self.assertEqual(
+            (
+                "cleartext-mechanism-evidence-ref:payload.failure.mechanism.evidence_ref",
+                "cleartext-mechanism-owner:payload.failure.mechanism.owner",
+            ),
+            tuple(sorted(refused.limitations)),
+        )
+        ledger = [
+            json.loads(line)
+            for line in (self.root / "ledger/events.jsonl").read_text().splitlines()
+        ]
+        refused_entries = [
+            entry for entry in ledger if entry["event_hash"] == refused.event_hash
+        ]
+        self.assertEqual(1, len(refused_entries))
+        self.assertEqual("quarantined", refused_entries[0]["disposition"])
+        self.assertEqual("sensitive_content", refused_entries[0]["quarantine_reason"])
+        self.assertIsNone(refused_entries[0].get("record_id"))
+        admitted_text = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(self.root.rglob("*"))
+            if path.is_file() and "quarantine" not in path.relative_to(self.root).parts
+        )
+        for cleartext_value in ("Quantum-L9/l9-ci-core", "47301120016", "144932703045"):
+            self.assertNotIn(cleartext_value, admitted_text)
+
         report = verify_store(self.root)
         self.assertEqual("valid", report["status"])
-        self.assertEqual(len(NEW_REPRESENTATIONS), report["accepted"])
+        self.assertEqual(len(admitted), report["accepted"])
 
     def test_subject_unbound_survives_into_record_and_ledger(self) -> None:
         result = self.service.ingest(
@@ -383,7 +424,20 @@ class LocalIngressTests(unittest.TestCase):
         return document
 
     def test_old_and_new_events_are_admitted_stored_and_read_back(self) -> None:
-        events = [old_event()] + [load(name) for name in NEW_REPRESENTATIONS]
+        """FW-M4 (#132) over HTTP: cleartext refused (422), the rest read back.
+
+        The old event and every non-identifying new representation answer 201
+        and are read back from the ledger and the records. The Resolver's
+        cleartext-mechanism fixture answers 422 ``quarantined`` with #132's
+        findings, gets no record, and its cleartext reaches no admitted file.
+        """
+        cleartext = load("resolver-989def3/feedback-event-mechanism.valid.json")
+        events = [old_event()] + [
+            load(name)
+            for name in NEW_REPRESENTATIONS
+            if name != "resolver-989def3/feedback-event-mechanism.valid.json"
+        ]
+        self.assertEqual(len(NEW_REPRESENTATIONS), len(events))
         record_ids: dict[str, str] = {}
         for native in events:
             with self.subTest(event_id=native["event_id"]):
@@ -392,6 +446,18 @@ class LocalIngressTests(unittest.TestCase):
                 self.assertEqual("accepted", body["status"])
                 self.assertTrue(re.fullmatch(r"cr_[0-9a-f]{64}", body["record_id"]))
                 record_ids[native["event_id"]] = body["record_id"]
+
+        status, body = self.post(cleartext)
+        self.assertEqual(422, status, body)
+        self.assertEqual("quarantined", body["status"])
+        self.assertIsNone(body["record_id"])
+        self.assertEqual(
+            [
+                "cleartext-mechanism-evidence-ref:payload.failure.mechanism.evidence_ref",
+                "cleartext-mechanism-owner:payload.failure.mechanism.owner",
+            ],
+            sorted(body["limitations"]),
+        )
 
         report = self.verify_store_cli()
         self.assertEqual("valid", report["status"])
@@ -403,8 +469,19 @@ class LocalIngressTests(unittest.TestCase):
         ]
         self.assertEqual(
             record_ids,
-            {entry["event_id"]: entry["record_id"] for entry in ledger},
+            {
+                entry["event_id"]: entry["record_id"]
+                for entry in ledger
+                if entry["disposition"] == "accepted"
+            },
         )
+        refused = [
+            entry for entry in ledger if entry["event_hash"] == body["event_hash"]
+        ]
+        self.assertEqual(1, len(refused))
+        self.assertEqual("quarantined", refused[0]["disposition"])
+        self.assertEqual("sensitive_content", refused[0]["quarantine_reason"])
+        self.assertIsNone(refused[0].get("record_id"))
         for native in events:
             record_path = (
                 self.storage / "records" / f"{record_ids[native['event_id']]}.json"
@@ -412,6 +489,14 @@ class LocalIngressTests(unittest.TestCase):
             record = json.loads(record_path.read_text())
             self.assertEqual(native["event_id"], record["source_event_id"])
             self.assertEqual(native["limitations"], record["limitations"])
+        admitted_text = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(self.storage.rglob("*"))
+            if path.is_file()
+            and "quarantine" not in path.relative_to(self.storage).parts
+        )
+        for cleartext_value in ("Quantum-L9/l9-ci-core", "47301120016", "144932703045"):
+            self.assertNotIn(cleartext_value, admitted_text)
         old_record = (
             self.storage / "records" / f"{record_ids[old_event()['event_id']]}.json"
         )
