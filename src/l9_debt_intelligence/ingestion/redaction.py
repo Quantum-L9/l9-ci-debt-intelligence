@@ -61,6 +61,53 @@ INSPECTED_EVENT_FIELDS = (
     "lineage",
     "payload",
 )
+# The Resolver's optional `failure.mechanism` (Resolver #93) names the gate's
+# owner and an evidence reference beside `repository_pseudonym`. A cleartext
+# owner (`Quantum-L9/l9-ci-core`) or a run/job id (`run:47301120016/job:...`)
+# resolves to the subject repository and undoes the pseudonym, and neither
+# shape trips the generic patterns above. These two fields are therefore held
+# to an allowlist rather than a denylist: a value is admitted only in a form
+# that is already opaque, and anything else is a finding on the ordinary
+# quarantine path (INT-MECH-REDACT; ADR-INTEL-008 forbids fabricating a
+# redacted replacement, so ingestion refuses rather than rewrites).
+#
+# `owner`: null, or the Resolver's own HMAC repository pseudonym.
+# `evidence_ref`: null, or a sha256 digest, optionally prefixed `<word>_` as
+# the Resolver's other hashed identifiers are.
+MECHANISM_PATH = ("payload", "failure", "mechanism")
+MECHANISM_OWNER = re.compile(r"repository_[0-9a-f]{64}")
+MECHANISM_EVIDENCE_REF = re.compile(r"(?:[a-z][a-z0-9]*_)?[0-9a-f]{64}")
+MECHANISM_FIELDS = (
+    ("owner", MECHANISM_OWNER, "cleartext-mechanism-owner"),
+    ("evidence_ref", MECHANISM_EVIDENCE_REF, "cleartext-mechanism-evidence-ref"),
+)
+
+
+def inspect_mechanism(event: dict[str, Any]) -> list[str]:
+    """Return a finding for each non-opaque `failure.mechanism` identifier.
+
+    A finding names the field, never its value: limitations are copied into
+    the ingestion ledger, so echoing the value would store the very cleartext
+    this check refuses.
+    """
+    mechanism: Any = event
+    for key in MECHANISM_PATH:
+        if not isinstance(mechanism, dict):
+            return []
+        mechanism = mechanism.get(key)
+    if not isinstance(mechanism, dict):
+        return []
+    findings: list[str] = []
+    for field, admitted, label in MECHANISM_FIELDS:
+        if field not in mechanism:
+            continue
+        value = mechanism[field]
+        if value is None:
+            continue
+        if isinstance(value, str) and admitted.fullmatch(value):
+            continue
+        findings.append(f"{label}:{'.'.join(MECHANISM_PATH + (field,))}")
+    return findings
 
 
 def inspect_value(
@@ -115,6 +162,7 @@ def assess_redaction(event: dict[str, Any]) -> RedactionAssessment:
     for field in INSPECTED_EVENT_FIELDS:
         if field in event:
             findings.extend(inspect_value(event[field], path=(field,)))
+    findings.extend(inspect_mechanism(event))
     findings = sorted(set(findings))
     if findings:
         return RedactionAssessment(
