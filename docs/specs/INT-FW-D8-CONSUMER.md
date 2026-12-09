@@ -56,11 +56,15 @@ emission. Base: Intelligence `main` `31a8da7`. Producer reference:
 - `tests/fixtures/producers/resolver-feedback-fw-d8/resolver-989def3/` — the
   Resolver's six `tests/fixtures/contracts/feedback-event-mechanism*.json`.
   `PROVENANCE.json` records source repository, path, revision and the sha256
-  of the Resolver's exact bytes. On disk the files are Biome-formatted (this
-  repository's JSON formatter owns `.json`); the Resolver writes them as
-  `json.dumps(document, indent=2, sort_keys=True) + "\n"`, so the test
-  re-derives those exact bytes from the content and asserts the recorded
-  sha256. Byte identity with the source is proven, not assumed.
+  of the Resolver's exact bytes. On disk they are those bytes, unformatted
+  (auditor criterion at `f032f3e`, commit `52b90c0`). Keeping Biome green on
+  them needs an appended `files.includes` exclude in `biome.json`, the route
+  `CONTRIBUTING.md` sanctions; that file is outside this lane's write scope
+  and is a pending CTO-QUESTION. The tests check each file's on-disk sha256
+  and also re-derive the bytes with the Resolver's encoding
+  (`json.dumps(document, indent=2, sort_keys=True) + "\n"`). The test
+  module's docstring still says the files are Biome-formatted; it is
+  auditor-co-owned and not edited here.
 - Intelligence-authored positives (derived from the Resolver's
   `feedback-event-mechanism.valid.json` with a distinct deterministic event id;
   the Resolver ships no event fixture for these two additions):
