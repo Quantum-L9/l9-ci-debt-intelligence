@@ -1,0 +1,111 @@
+# INT-FW-D8-CONSUMER — Intelligence consumer for the Resolver's FW-D8 additions
+
+Brief-SHA256: af9b5e072ceb1017cf24c17018f30ed2270929be73c249f30f4579ed5c42f718
+
+Campaign CI-CONSTELLATION-OPERATIONAL-CONVERGENCE v4, amendment A3. Operator
+decision INTEL-FW-D8 (consumer first): Intelligence qualifies both
+representations and lands a compatible consumer before the Resolver enables
+emission. Base: Intelligence `main` `31a8da7`. Producer reference:
+`Quantum-L9/l9-ci-debt-resolver` `main` `989def385b1a49e450163bec87627a2c962ea705`
+(PRs #93, #95, #97), read-only.
+
+## The three additions and what Intelligence does with each
+
+| Addition (Resolver) | Consumer view | Corpus event (`l9.corpus-event/v1`) | Learning projection |
+|---|---|---|---|
+| `failure.mechanism` {class, owner, evidence_ref} | Declared when present: object, `class` a lowercase token, `owner` and `evidence_ref` string-or-null, all three required. Absent stays valid. Extra properties tolerated. | Carried verbatim in `payload`. Reaches `lineage` only through `producer_event_hash`; no new lineage field. | Not read. Recurrence stays keyed on `failure.fingerprint`. |
+| category `code_scanning_ratchet` | Free string, unchanged (`failure.category` was never an enum here). | Carried verbatim in `payload.failure.category`; never coerced. | Not read (base never read category). |
+| limitation `no SDK evidence: subject_unbound` | Free string, unchanged. | Carried in envelope `limitations` and `payload.limitations`; stored in the corpus record's `limitations` and the ledger entry's `limitations`. | Not read. |
+
+## Decisions (lane-local, recorded here)
+
+1. **Declare `failure.mechanism`, do not leave it to `additionalProperties`.**
+   The consumer view asserts constraints "only where a value is read or
+   carried into lineage". `mechanism` is carried: the whole producer document
+   is the corpus payload and is hashed into `lineage.producer_event_hash`. At
+   base, a malformed mechanism (a string, a null, an array, a missing or
+   non-token class) was admitted and stored silently. The view now refuses it
+   with `ResolverFeedbackError` (HTTP 422 at the ingress), and an event
+   without `mechanism` is unaffected.
+2. **Tolerate additive properties inside `mechanism`.** The Resolver closes the
+   object and refuses `feedback-event-mechanism-unknown-property.invalid.json`
+   before emission. Intelligence is a consumer subset, not a second authority
+   (L9-OWNER-001): its view permits additive properties at every level so a
+   producer extension never breaks ingestion. That fixture is therefore
+   admitted here, by design, and the extra property is carried, never read.
+   Enforcing the producer's closure stays the producer's job.
+3. **No mechanism field in lineage, and no mechanism in learning.** `lineage`
+   is Intelligence's `l9.corpus-event/v1` contract (`producer_event_hash`,
+   `parent_event_ids`); adding a field would change that contract for one
+   producer. `producer_event_hash` already binds the mechanism exactly: the
+   hash changes when the mechanism changes (tested). FW-D8 separates the gate
+   mechanism from root cause, findings and remediation owner, so using it as a
+   recurrence key would conflate exactly what FW-D8 keeps apart; the learning
+   recurrence fingerprint is identical with and without it (tested). Whether
+   any learning metric should read it is a later, separate decision.
+4. **Category and limitations need no code change.** Both were free strings in
+   the view and carried whole; the qualification tests pin that they stay
+   carried, not coerced.
+5. **No change to `resolver_feedback.py`, `learning.py` or
+   `.l9/producer-compatibility.json`.** The adapter already carries the
+   document whole; the producer contract identifier is unchanged
+   (`l9.intelligence-feedback-event/v1`), so no registry note is needed.
+
+## Fixtures
+
+- `tests/fixtures/producers/resolver-feedback-fw-d8/resolver-989def3/` — the
+  Resolver's six `tests/fixtures/contracts/feedback-event-mechanism*.json`,
+  byte-for-byte; `PROVENANCE.json` records source repository, path, revision
+  and sha256, asserted by the tests.
+- Intelligence-authored positives (derived from the Resolver's
+  `feedback-event-mechanism.valid.json` with a distinct deterministic event id;
+  the Resolver ships no event fixture for these two additions):
+  `code-scanning-ratchet.valid.json`, `subject-unbound.valid.json`,
+  `all-additions.valid.json`.
+- Intelligence-authored negative controls: `mechanism-array`,
+  `mechanism-null`, `mechanism-class-not-token`, `mechanism-missing-owner`
+  (`.invalid.json`), all expected `reject`.
+- `valid-resolver-feedback.base-31a8da7.corpus-record.json` — the corpus
+  record base `main` `31a8da7` wrote for the existing
+  `valid-resolver-feedback.json`, captured before this change.
+
+Expected consumer verdicts are the `CONSUMER_VERDICTS` table in
+`tests/ingestion/test_resolver_feedback_fw_d8.py`; every fixture has one.
+
+## Acceptance
+
+- An event without the three additions is admitted, projected and stored
+  exactly as at base: the stored record is byte-identical to the captured base
+  record.
+- The Resolver's `feedback-event-mechanism.valid.json` (bytes from `989def3`)
+  is admitted by the view and the projection; the mechanism is carried in the
+  payload and bound into lineage only via `producer_event_hash`.
+- An event classified `code_scanning_ratchet` is admitted and its category is
+  carried, not coerced.
+- An event whose limitations contain `no SDK evidence: subject_unbound` is
+  admitted and the reason is preserved in envelope, record and ledger.
+- `l9-intelligence serve-feedback-ingress` on 127.0.0.1 with a throwaway token
+  admits the old event and every new representation (201), each is read back
+  from the storage root (ledger and record) and `verify-store` reports
+  `valid`; a malformed mechanism is refused (422) and nothing is stored.
+- A local instance proves the consumer only. It never closes hosted
+  persistence (FW-D1).
+
+## Witnesses
+
+- Known-bad (before the schema change, at `31a8da7`): 8 failed, 13 passed —
+  all seven `reject` verdicts were admitted, and the local ingress answered
+  201 and stored the `mechanism: "code_scanning_ratchet"` string event. Every
+  positive representation was already admitted and carried.
+- Known-good (after): 14 passed, 30 subtests passed.
+
+## Residual (BLOCKED)
+
+- **Hosted ingress deploy** (`feedback.quantumaipartners.com`, C1) of this
+  consumer: BLOCKED. Prerequisite: this PR merged to `main` and the hosted
+  ingress redeployed from that revision on C1, then an I-READBACK of an old
+  and a new event from the hosted store. Owner: operator / C1 host owner
+  (INTEL-FW-D12: no agent SSH, docker or git on C1). Nothing here claims
+  hosted persistence.
+- **Resolver emission enablement**: out of scope (Resolver-owned, after this
+  consumer lands and the hosted deploy above is done).
