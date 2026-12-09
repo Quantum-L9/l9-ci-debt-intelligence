@@ -70,6 +70,17 @@ manifest:
     # exclusions below are unchanged.
     owner: contracts/learning_columns.py
     role: opaque pass-through to phase 3
+  partition_hashes:
+    # Each partition entry carries two hashes. `sha256` is the integrity hash
+    # of the file's exact bytes; those bytes name the writing library in the
+    # Parquet footer (`created_by`), so it is writer-dependent and excluded
+    # from deterministic_output_hash. `content_sha256` hashes the partition's
+    # logical content (schema and rows in row order) and is what
+    # deterministic_output_hash binds. An entry without `content_sha256`
+    # (written before it existed) keeps binding its `sha256`, so legacy
+    # manifests verify exactly as written.
+    integrity: sha256
+    deterministic: content_sha256
   build_metadata:
     informational_only:
       - created_at

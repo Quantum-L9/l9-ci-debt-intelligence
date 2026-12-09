@@ -7,11 +7,13 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from l9_debt_intelligence.contracts.canonical import canonical_json
 from l9_debt_intelligence.contracts.learning_columns import (
     INTEGER_COLUMNS,
     LEARNING_COLUMNS,
 )
 
+from .hashing import sha256_bytes
 from .models import PartitionPlan, SnapshotRecord
 
 _RECORD_COLUMNS: tuple[tuple[str, pa.DataType, bool], ...] = (
@@ -96,3 +98,30 @@ def write_partition(
         row_group_size=max(1, table.num_rows),
         store_schema=True,
     )
+
+
+def partition_content_hash(path: Path) -> str:
+    """SHA-256 of a partition's logical content, independent of its writer.
+
+    A Parquet file's bytes carry the writing library in the footer's
+    `created_by` string, and its encoder may lay out pages differently from one
+    release to the next. Neither is snapshot content: the snapshot contract
+    lists the pyarrow version as informational build metadata only. Hashing the
+    file bytes into the deterministic output hash therefore let two identical
+    corpora collide under different pyarrow releases. This hashes what the file
+    says -- its schema and its rows, in row order -- and nothing about how it
+    was encoded.
+    """
+    table = pq.read_table(path)
+    document = {
+        "schema": [
+            {
+                "name": field.name,
+                "type": str(field.type),
+                "nullable": field.nullable,
+            }
+            for field in table.schema
+        ],
+        "rows": table.to_pylist(),
+    }
+    return sha256_bytes(canonical_json(document))

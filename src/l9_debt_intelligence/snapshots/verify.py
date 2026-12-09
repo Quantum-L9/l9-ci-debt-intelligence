@@ -9,7 +9,8 @@ import pyarrow.parquet as pq
 from l9_debt_intelligence.contracts.canonical import canonical_json
 
 from .errors import SnapshotVerificationError
-from .hashing import sha256_bytes, sha256_file
+from .hashing import deterministic_view, sha256_bytes, sha256_file
+from .parquet import partition_content_hash
 
 
 def verify_snapshot(snapshot_path: Path) -> dict[str, Any]:
@@ -52,6 +53,12 @@ def verify_snapshot(snapshot_path: Path) -> dict[str, Any]:
         actual_hash = sha256_file(path)
         if actual_hash != partition.get("sha256"):
             raise SnapshotVerificationError(f"partition hash mismatch: {relative_path}")
+        if "content_sha256" in partition and partition_content_hash(
+            path
+        ) != partition.get("content_sha256"):
+            raise SnapshotVerificationError(
+                f"partition content hash mismatch: {relative_path}"
+            )
         table = pq.ParquetFile(path).read()
         row_count = table.num_rows
         # A partition holds one row per learning observation, so its row count
@@ -94,7 +101,9 @@ def verify_snapshot(snapshot_path: Path) -> dict[str, Any]:
     # still reproduced exactly as it was written.
     if "observation_count" in manifest:
         deterministic_document["observation_count"] = manifest["observation_count"]
-    actual_output_hash = sha256_bytes(canonical_json(deterministic_document))
+    actual_output_hash = sha256_bytes(
+        canonical_json(deterministic_view(deterministic_document))
+    )
     if actual_output_hash != manifest.get("deterministic_output_hash"):
         raise SnapshotVerificationError("deterministic output hash mismatch")
     return {

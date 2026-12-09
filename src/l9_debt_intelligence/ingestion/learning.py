@@ -342,15 +342,6 @@ def _historical_resolution_observations(
         if isinstance(failure, Mapping)
         else None
     )
-    if failure_identity is not None:
-        fingerprint = _digest(_FAILURE_NAMESPACE, failure_identity)
-    else:
-        fingerprint = _digest(_RECORD_NAMESPACE, record_id)
-        limitations.append(
-            "historical event carried no semantic failure identity; recurrence "
-            "is record-local"
-        )
-
     # The miner states plainly when the identity it reconstructed is not a
     # canonical rule, via an `unknowns` entry. Honour that rather than passing
     # a reconstructed identity off as a canonical rule id.
@@ -364,6 +355,23 @@ def _historical_resolution_observations(
                 f"historical failure identity authority is {authority!r}; "
                 "canonical_rule_id is unknown"
             )
+
+    # A canonical rule id is one recurrence identity whichever producer saw it.
+    # Keying a canonical-attributed history row by failure identity while the
+    # SDK keys the same rule by rule id split one rule into two candidates,
+    # dividing its recurrence and scope between them (EF-3). A non-canonical
+    # identity stays in the failure namespace: it is not a rule id and must not
+    # merge with one.
+    if canonical_rule_id is not None:
+        fingerprint = _digest(_RULE_NAMESPACE, canonical_rule_id)
+    elif failure_identity is not None:
+        fingerprint = _digest(_FAILURE_NAMESPACE, failure_identity)
+    else:
+        fingerprint = _digest(_RECORD_NAMESPACE, record_id)
+        limitations.append(
+            "historical event carried no semantic failure identity; recurrence "
+            "is record-local"
+        )
 
     intervention = payload.get("intervention")
     remediation_class = (
