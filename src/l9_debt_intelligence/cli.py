@@ -15,6 +15,11 @@ from .contracts.errors import ContractError
 from .contracts.validator import EventValidator
 from .effectiveness.builder import build_effectiveness_report
 from .effectiveness.drift import compare_reports
+from .effectiveness.outcomes import (
+    OutcomeMaterializer,
+    PackCatalog,
+    read_documents,
+)
 from .effectiveness.storage import OutcomeStore
 from .effectiveness.validation import OutcomeValidator
 from .effectiveness.verify import verify_effectiveness_report
@@ -24,9 +29,11 @@ from .ingestion.http_ingress import (
     FeedbackIngress,
     build_server,
 )
+from .ingestion.identity import PSEUDONYM_JOIN_PROBE, pseudonym_keys_align
 from .ingestion.resolver_feedback import ResolverFeedbackAdapter
 from .ingestion.sdk_finding_bundle import SdkFindingBundleAdapter
 from .ingestion.service import IngestionService
+from .ingestion.storage import FilesystemCorpusStore
 from .ingestion.verify import verify_store
 from .publication.assembler import assemble_pack
 from .publication.channels import update_channel
@@ -497,6 +504,51 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
     )
     compare_effectiveness.add_argument("--output", type=Path)
+    pseudonym_join = commands.add_parser(
+        "check-pseudonym-join",
+        help=(
+            "Fail closed unless L9_INTELLIGENCE_PSEUDONYM_KEY and "
+            "L9_FEEDBACK_PSEUDONYM_KEY give one repository one pseudonym. "
+            "Compares only derived probe pseudonyms; never prints a key."
+        ),
+    )
+    pseudonym_join.add_argument("--output", type=Path)
+    materialize = commands.add_parser(
+        "materialize-outcomes",
+        help=(
+            "Materialize effectiveness outcomes from committed corpus events "
+            "whose pack and rule resolve in assembled defense packs."
+        ),
+    )
+    materialize.add_argument(
+        "events",
+        type=Path,
+        help="Corpus-event envelopes or LSP telemetry events (JSON or NDJSON).",
+    )
+    materialize.add_argument(
+        "--corpus-root",
+        type=Path,
+        required=True,
+    )
+    materialize.add_argument(
+        "--store-root",
+        type=Path,
+        required=True,
+    )
+    materialize.add_argument(
+        "--pack",
+        type=Path,
+        action="append",
+        required=True,
+        help="An assembled defense-pack.json, or its pack directory; repeatable.",
+    )
+    materialize.add_argument(
+        "--schema",
+        type=Path,
+        default=repository_root()
+        / "schemas/intelligence/effectiveness-outcome.schema.json",
+    )
+    materialize.add_argument("--output", type=Path)
     return parser
 
 
@@ -734,6 +786,45 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif arguments.command == "verify-effectiveness-report":
             document = verify_effectiveness_report(arguments.report_directory)
             exit_code = 0
+        elif arguments.command == "materialize-outcomes":
+            corpus = FilesystemCorpusStore(arguments.corpus_root)
+            if not corpus.root.is_dir():
+                raise ValueError(f"corpus root does not exist: {corpus.root}")
+            materializer = OutcomeMaterializer(
+                corpus=corpus,
+                catalog=PackCatalog.from_paths(arguments.pack),
+                store=OutcomeStore(arguments.store_root),
+                validator=OutcomeValidator(arguments.schema),
+            )
+            document = materializer.materialize(read_documents(arguments.events))
+            exit_code = 0
+        elif arguments.command == "check-pseudonym-join":
+            # Both keys from the environment, never flags. A missing or short
+            # key is refused by NAME only; no value reaches any output.
+            join_keys: dict[str, bytes] = {}
+            for variable in (
+                "L9_INTELLIGENCE_PSEUDONYM_KEY",
+                "L9_FEEDBACK_PSEUDONYM_KEY",
+            ):
+                raw = os.environ.get(variable, "")
+                if not raw:
+                    raise ValueError(
+                        f"{variable} must be set to check the repository-pseudonym join"
+                    )
+                if len(raw.encode("utf-8")) < 32:
+                    raise ValueError(f"{variable} must be at least 32 bytes")
+                join_keys[variable] = raw.encode("utf-8")
+            aligned = pseudonym_keys_align(
+                intelligence_key=join_keys["L9_INTELLIGENCE_PSEUDONYM_KEY"],
+                feedback_key=join_keys["L9_FEEDBACK_PSEUDONYM_KEY"],
+            )
+            document = {
+                "check": "repository-pseudonym-join",
+                "keys": sorted(join_keys),
+                "probe": PSEUDONYM_JOIN_PROBE,
+                "status": "aligned" if aligned else "misaligned",
+            }
+            exit_code = 0 if aligned else 3
         elif arguments.command == "compare-effectiveness":
             document = compare_reports(
                 baseline_path=arguments.baseline,

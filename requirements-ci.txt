@@ -5,6 +5,9 @@
 # pyarrow ships no stubs and is handled via ignore_missing_imports in the
 # [tool.mypy] overrides in pyproject.toml. The package uses stdlib
 # dataclasses (not pydantic), so no pydantic.mypy plugin is required.
-mypy>=1.11
+# Pinned to Core's locked mypy (l9-ci-core requirements-repo-runtime.txt and
+# install-consumer-ci/requirements-consumer-ci.txt at 39b03bac: mypy==2.3.0).
+# Repo.mk repo-check installs this file and runs `python -m mypy`, blocking.
+mypy==2.3.0
 types-jsonschema>=4.23
 types-PyYAML>=6.0

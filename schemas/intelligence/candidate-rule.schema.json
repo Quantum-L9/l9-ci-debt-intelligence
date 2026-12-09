@@ -36,11 +36,7 @@
       "pattern": "^ar_[0-9a-f]{64}$"
     },
     "candidate_kind": {
-      "enum": [
-        "ast_grep",
-        "sdk_architecture_contract",
-        "generated_invariant"
-      ]
+      "enum": ["ast_grep", "sdk_architecture_contract", "semgrep_reference", "generated_invariant"]
     },
     "recurrence_fingerprint": {
       "type": "string",
@@ -76,10 +72,10 @@
         "false_positive_safety"
       ],
       "properties": {
-        "recurrence": {"type": "number", "minimum": 0, "maximum": 5},
-        "scope_breadth": {"type": "number", "minimum": 0, "maximum": 5},
-        "effort": {"type": "number", "minimum": 0, "maximum": 5},
-        "repair_success": {"type": "number", "minimum": 0, "maximum": 5},
+        "recurrence": { "type": "number", "minimum": 0, "maximum": 5 },
+        "scope_breadth": { "type": "number", "minimum": 0, "maximum": 5 },
+        "effort": { "type": "number", "minimum": 0, "maximum": 5 },
+        "repair_success": { "type": "number", "minimum": 0, "maximum": 5 },
         "false_positive_safety": {
           "type": "number",
           "minimum": 0,
@@ -88,15 +84,11 @@
       }
     },
     "state": {
-      "enum": [
-        "deferred",
-        "compiled_candidate",
-        "promotion_eligible"
-      ]
+      "enum": ["deferred", "compiled_candidate", "promotion_eligible"]
     },
     "limitations": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": { "type": "string" },
       "uniqueItems": true
     }
   }

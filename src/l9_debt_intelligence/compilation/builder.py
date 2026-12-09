@@ -19,12 +19,21 @@ from l9_debt_intelligence.snapshots.hashing import (
 
 from .candidates import extract_candidates
 from .emitters import (
-    ast_grep_rule,
+    NOT_EXECUTABLE_FINGERPRINT,
+    executability,
     generated_invariant,
-    regression_fixtures,
-    sdk_architecture_contract,
+    semgrep_reference,
 )
-from .regression import evaluate_fixture
+from .regression import (
+    SDK_RULE_REFERENCES,
+    SEMGREP_REFERENCE_KIND,
+    UNKNOWN_PROVENANCE,
+    Evaluator,
+    default_evaluator,
+    evaluate_reference,
+    held_out_fixtures,
+    installed_sdk_provenance,
+)
 
 COMPILER_VERSION = f"l9-intelligence/{__version__}"
 
@@ -52,14 +61,81 @@ def build_compilation(
     *,
     analysis_path: Path,
     compilation_root: Path,
+    evaluator: Evaluator | None = None,
+    evaluator_provenance: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
     verification = verify_analytics(analysis_path)
     candidates = extract_candidates(analysis_path)
+    if evaluator is None:
+        evaluator = default_evaluator()
+        provenance = installed_sdk_provenance()
+    else:
+        provenance = dict(evaluator_provenance or UNKNOWN_PROVENANCE)
+    # Regression runs before anything is written: its outcome is part of the
+    # compilation's identity, so a compile whose evaluator was unavailable and
+    # a retry after it recovers are different compilations, not a collision.
+    fixtures: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    executability_rows: list[dict[str, Any]] = []
+    references: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for candidate in candidates:
+        if candidate["candidate_kind"] != SEMGREP_REFERENCE_KIND:
+            # D22 / K08: a fingerprint is not a rule. No rule artifact and no
+            # fixture is written, so nothing can confirm it or pack it.
+            executability_rows.append(
+                executability(
+                    candidate,
+                    status="not_executable",
+                    reason=NOT_EXECUTABLE_FINGERPRINT,
+                )
+            )
+            continue
+        # A reference is executable only by being executed: its rule runs on
+        # reviewed held-out sources through the public SDK evaluator, whatever
+        # the candidate's score.
+        canonical = candidate["match_contract"]["canonical_rule_id"]
+        candidate_fixtures = held_out_fixtures(candidate)
+        candidate_results = evaluate_reference(
+            {
+                "candidate_id": candidate["candidate_id"],
+                "canonical_rule_id": canonical,
+                "ruleset": SDK_RULE_REFERENCES[canonical]["ruleset"],
+            },
+            candidate_fixtures,
+            evaluator=evaluator,
+        )
+        fixtures.extend(
+            {key: value for key, value in fixture.items() if key != "content"}
+            for fixture in candidate_fixtures
+        )
+        results.extend(candidate_results)
+        not_run = [item for item in candidate_results if item["reason"]]
+        if not_run:
+            executability_rows.append(
+                executability(
+                    candidate,
+                    status="not_executable",
+                    reason=(
+                        "regression_not_run: "
+                        + "; ".join(sorted({str(item["reason"]) for item in not_run}))
+                    ),
+                )
+            )
+            continue
+        executability_rows.append(
+            executability(candidate, status="executable", reason=None)
+        )
+        references.append((candidate, candidate_results))
     identity = {
         "compiler_version": COMPILER_VERSION,
         "source_snapshot_id": verification["source_snapshot_id"],
         "analysis_run_id": verification["analysis_run_id"],
         "candidate_ids": [candidate["candidate_id"] for candidate in candidates],
+        "executability": sorted(
+            (row["candidate_id"], row["status"], row["reason"] or "")
+            for row in executability_rows
+        ),
+        "evaluator_provenance": provenance,
     }
     compilation_id = namespaced_document_hash(
         "compile_",
@@ -97,30 +173,24 @@ def build_compilation(
                 "invariants": invariants,
             },
         )
-        fixtures: list[dict[str, Any]] = []
-        results: list[dict[str, Any]] = []
-        for candidate in candidates:
-            if candidate["state"] == "deferred":
-                continue
-            if candidate["candidate_kind"] == "ast_grep":
-                artifact_hashes[f"ast-grep/{candidate['candidate_id']}"] = write_yaml(
-                    temporary / "ast-grep" / f"{candidate['candidate_id']}.yaml",
-                    ast_grep_rule(candidate),
+        for candidate, candidate_results in references:
+            artifact_hashes[f"semgrep-references/{candidate['candidate_id']}"] = (
+                write_json(
+                    temporary
+                    / "semgrep-references"
+                    / f"{candidate['candidate_id']}.json",
+                    semgrep_reference(candidate, candidate_results, provenance),
                 )
-            if candidate["candidate_kind"] == "sdk_architecture_contract":
-                artifact_hashes[f"sdk-contracts/{candidate['candidate_id']}"] = (
-                    write_json(
-                        temporary
-                        / "sdk-contracts"
-                        / f"{candidate['candidate_id']}.json",
-                        sdk_architecture_contract(candidate),
-                    )
-                )
-            candidate_fixtures = regression_fixtures(candidate)
-            fixtures.extend(candidate_fixtures)
-            results.extend(
-                evaluate_fixture(candidate, fixture) for fixture in candidate_fixtures
             )
+        artifact_hashes["executability"] = write_json(
+            temporary / "executability.json",
+            {
+                "schema": "l9.candidate-executability/v1",
+                "candidates": sorted(
+                    executability_rows, key=lambda item: item["candidate_id"]
+                ),
+            },
+        )
         artifact_hashes["regression-fixtures"] = write_json(
             temporary / "regression-fixtures.json",
             {
@@ -142,7 +212,7 @@ def build_compilation(
             },
         )
         passed = sum(result["status"] == "passed" for result in results)
-        failed = len(results) - passed
+        failed = sum(result["status"] == "failed" for result in results)
         deterministic_document = {
             "compilation_id": compilation_id,
             "compiler_version": COMPILER_VERSION,

@@ -73,6 +73,28 @@
         "attempt_number": {
           "type": "integer",
           "minimum": 1
+        },
+        "mechanism": {
+          "description": "Optional (Resolver RES-MECHANISM-FIELD, FW-D8). The gate failure mechanism, carried verbatim in the corpus payload and bound into lineage only through producer_event_hash. It is not a root cause and is never read as a recurrence key. Asserted because it is carried: a present value that is not the declared object would otherwise enter the corpus unexamined. Absence is the old representation and stays valid. Additive properties are tolerated, as at every other level of this view.",
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["class", "owner", "evidence_ref"],
+          "properties": {
+            "class": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,99}$"
+            },
+            "owner": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "evidence_ref": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
         }
       }
     },
