@@ -426,5 +426,32 @@ class LocalIngressTests(unittest.TestCase):
         self.assertEqual(0, report["ledger_entries"])
 
 
+class VendoredResolverFixtureBytesAuditTests(unittest.TestCase):
+    """Auditor criterion (L9-AUDIT-001), contributed at head ``f032f3eb``.
+
+    ``PROVENANCE.json`` states its fixtures are "Byte-for-byte copies" of the
+    Resolver's, and the audit brief requires byte identity with the Resolver
+    at ``989def3``. At ``f032f3eb`` the files on disk are Biome-reformatted, so
+    their own sha256 differs from the recorded source sha256. This checks the
+    claim as stated: the sha256 of each file's bytes on disk. CONTRIBUTING.md
+    permits appending a Biome exclude to ``files.includes``. Resolve it by
+    changing the candidate; never weaken, skip or delete this test.
+    """
+
+    def test_each_vendored_file_on_disk_has_the_recorded_source_sha256(
+        self,
+    ) -> None:
+        manifest = json.loads((RESOLVER_FIXTURES / "PROVENANCE.json").read_text())
+        self.assertTrue(manifest["fixtures"])
+        for entry in manifest["fixtures"]:
+            with self.subTest(fixture=entry["file"]):
+                on_disk = (RESOLVER_FIXTURES / entry["file"]).read_bytes()
+                self.assertEqual(
+                    entry["sha256"],
+                    hashlib.sha256(on_disk).hexdigest(),
+                    "file bytes on disk are not the Resolver's source bytes",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
