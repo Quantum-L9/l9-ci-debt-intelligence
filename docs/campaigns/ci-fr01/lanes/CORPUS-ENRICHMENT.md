@@ -282,3 +282,96 @@ jq '{candidate_count, compiled_candidate_count, promotion_eligible_count}' "$W/c
 Return to the CTO: the `*-verify.json` documents, the sha256 lines, the
 `compile.json` counts, and `jq '.rows|length'` of the recurrence report. Do not
 paste corpus rows.
+
+## 5. Canonical repair attribution from SDK bundle pairs (isolated pilot)
+
+CTO ANSWERs (2026-12-09), with the operator's approval: run the admitted SDK
+locally at R^1 and R of up to 10 historical PRs, add the narrowly scoped miner
+correction, and run the isolated pipeline. Isolated means no dispatch, no
+hosted call and no C1 operation. It uses a scratch key that was never printed
+or committed.
+
+### STEP 1: no producer path set `identity_authority: canonical`
+
+The contract permits the value (`historical-resolution-event.schema.json:42`)
+and learning honours it (`ingestion/learning.py:372-375`). But the only failure
+identity producer hard-codes `historical_noncanonical`
+(`historical/normalization.py:242`).
+
+### STEP 2: correction (`historical/bundle_attribution.py`, `bootstrap.py`)
+
+`python -m l9_debt_intelligence.historical <repo> <pr> --base-bundle B
+--head-bundle H --canonical-rule-id R`. Attribution is made only when all of
+these hold:
+- both documents are `l9.finding-bundle/v1` with no provider failure;
+- the head bundle scanned the PR's `merge_commit_sha`;
+- the base bundle scanned that commit's first parent (`commit_parents`, one
+  REST read);
+- the SDK named the rule in the base bundle.
+
+SDK fingerprints include line and column
+(`l9-ci-sdk/l9_ci/providers/semgrep/identities.py:46-63`), so a repair is a
+per-path fall in the rule's finding count. Its outcome is the PR head's own
+check runs:
+- `clean_verified` if all passed;
+- `new_failure` if any failed (kept);
+- `outcome_unknown` otherwise.
+
+None of these is a repair:
+- churn (the count does not fall);
+- a deleted path (kept as `outcome_unknown`);
+- green CI without the pair.
+
+Paths and raw revisions never enter an event. Tests:
+`tests/historical/test_bundle_attribution.py` (20 cases).
+
+### STEP 3: evidence
+
+Producer: `l9-ci` at `7de738e9` (SDK_version 2.0.0), Semgrep 1.188.0, packaged
+L9 ruleset only (`--no-registry-config`). Run as Core runs it
+(`l9-ci-core/.github/actions/invoke-sdk/invoke.py:235-275`), from inside a
+`git archive` of each revision. Candidates are the Cursor-Governance first-parent
+merges since 2026-10-15 whose diff removes a bare or broad `except` line.
+cognitive-engine-graphs and enrichment-inference-engine are not reachable from
+this session.
+
+| PR | R^1 → R | Bundle sha256 (R^1 / R) | Rule findings R^1 → R | Head CI | Canonical events |
+|---|---|---|---|---|---|
+| #1654 | `73203dbc` → `36924914` | `539ff087…` / `ba75afcb…` | 63 → 63 | success | 0 (diff removed 10 lines; the SDK count did not fall) |
+| #825 | `ebfa7b31` → `6203613d` | `9dd3938a…` / `f68e4cf2…` | 17 → 16 | unknown (23 success, 3 skipped, 1 cancelled) | 1 `outcome_unknown` |
+| #1108 | `756ba14a` → `089214e4` | `2c26b43b…` / `4564ae60…` | 34 → 34 | unknown | 0 |
+| #1240 | `240d733b` → `8e3edb42` | `e22e2b1a…` / `735f9f06…` | 37 → 36 | success | **1 `clean_verified`** |
+| #784 | `e31ea231` → `1b66ea14` | `a9f441c8…` / `341deece…` | 17 → 17 | unknown | 0 |
+| #1059 | `f270a5e2` → `b746903b` | `ed53ded6…` / `e6e4c52e…` | 33 → 33 | failure | 0 |
+| #742 | `fa5488dd` → `8e38ce5d` | `6751c9ec…` / `b1d4ee39…` | 16 → 16 | unknown | 0 |
+| #1643 | `36e6d296` → `3012218c` | `4449fb94…` / `f6db99c0…` | 56 → 58 (one path 7 → 8: churn) | unknown | 0 |
+
+Isolated corpus: the 52 selected nightly bundles (section 1), plus every
+bootstrap event of the 8 PRs: 27 noncanonical CI-episode events and 2
+canonical events. Steps:
+
+| Step | Identifier | `deterministic_output_hash` | Status |
+|---|---|---|---|
+| store | 81 records | — | `valid` |
+| snapshot | `cs_cd35ed17…` | `55eee52a…` | `valid` |
+| analysis | `ar_708efb3d…` | `77160e0b…` | `valid` |
+| compilation | `compile_e47fa5c1…` | `af12ddd9…` | `valid` |
+
+`L9-PYTHON-BROAD-EXCEPT` (`semgrep_reference`), score **4.25**, state
+`promotion_eligible`:
+
+| Component | Value | Weighted | Evidence |
+|---|---|---|---|
+| recurrence | 5.0 | 1.50 | 1,061 static findings |
+| scope breadth | 5.0 | 1.00 | 5 repositories |
+| repair effort | 0.0 | 0.00 | no effort minutes exist in any producer |
+| verified repair success | 5.0 | 0.75 | 1 passed, 0 failed, 1 unknown (`success_ratio` 1.0) |
+| false-positive safety | 5.0 | 1.00 | 1 confirmed true positive, 0 false positives (`false_positive_ratio` 0.0) |
+
+Held-out evaluation (`regression-results.json`): 6/6 passed; for each of the
+rule's two candidates, 1 positive, 1 negative and 1 decoy.
+
+**Read this score with its sample size.** Repair success and false-positive
+safety each rest on one verified repair (PR #1240). The compiler's criteria
+(`compilation/scoring.py:66-68`) do not weigh sample size. The state is
+computed, not admitted (L9-PROMOTION-001).
