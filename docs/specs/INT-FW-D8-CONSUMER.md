@@ -89,18 +89,52 @@ Expected consumer verdicts are the `CONSUMER_VERDICTS` table in
   exactly as at base: the stored record is byte-identical to the captured base
   record.
 - The Resolver's `feedback-event-mechanism.valid.json` (bytes from `989def3`)
-  is admitted by the view and the projection; the mechanism is carried in the
-  payload and bound into lineage only via `producer_event_hash`.
+  is admitted by the consumer view and the projection, and the mechanism is
+  bound into lineage only via `producer_event_hash`. **Superseded at ingestion
+  by FW-M4 (see below):** because its `owner` and `evidence_ref` are
+  cleartext, the event is quarantined, not stored.
 - An event classified `code_scanning_ratchet` is admitted and its category is
   carried, not coerced.
 - An event whose limitations contain `no SDK evidence: subject_unbound` is
   admitted and the reason is preserved in envelope, record and ledger.
 - `l9-intelligence serve-feedback-ingress` on 127.0.0.1 with a throwaway token
-  admits the old event and every new representation (201), each is read back
+  admits the old event and every non-identifying new representation (201), each is read back
   from the storage root (ledger and record) and `verify-store` reports
   `valid`; a malformed mechanism is refused (422) and nothing is stored.
 - A local instance proves the consumer only. It never closes hosted
   persistence (FW-D1).
+
+## FW-M4 re-qualification (INTEL-129-FWM4)
+
+Master ruling FW-M4 supersedes the criterion "an event carrying
+failure.mechanism ... is admitted" (coordinator rulings S-129-ANS-3 and
+S-129-REM-3). #132 (INT-MECH-REDACT, merged as `d298b6f`) makes ingestion
+refuse a cleartext `failure.mechanism.owner` or `evidence_ref`: only `null`,
+`repository_<64 hex>` (owner) or an optional `<word>_` + 64-hex digest
+(evidence_ref) are admitted. #129 merges `main` (`8e9d309`) and is
+re-qualified against it:
+
+| Fixture | Consumer view | Ingestion |
+|---|---|---|
+| Resolver `feedback-event-mechanism.valid.json` (owner `Quantum-L9/l9-ci-core`, run id) | admitted | **quarantined**, `sensitive_content`, findings `cleartext-mechanism-owner:…` and `cleartext-mechanism-evidence-ref:…`; no record; the ledger carries neither value |
+| Resolver `feedback-event-mechanism-unknown-owner.valid.json` (`owner`, `evidence_ref` null) | admitted | accepted, mechanism carried |
+| `all-additions.valid.json` (now pseudonymised: `repository_<hex>`, `evidence_<hex>`) | admitted | accepted, mechanism carried |
+| Old event, `code-scanning-ratchet`, `subject-unbound` (no mechanism) | admitted | accepted, unchanged |
+
+`all-additions.valid.json` is Intelligence-authored; its mechanism was
+switched from the Resolver's cleartext values to pseudonym/digest forms so it
+qualifies the "all additions together" case under FW-M4. The verbatim-bytes
+auditor criterion is untouched. Tests pinning the table above (ingestion and
+the local ingress: cleartext 422 quarantined, non-identifying 201 and read
+back, `verify-store` valid) are written and pass locally, but a new test module
+is outside this PR's publication footprint (ADR-0052), so where they land is
+routed to the coordinator.
+
+Open: `test_resolver_feedback_fw_d8.py` still lists the Resolver's cleartext
+fixture among the events expected to be accepted (`NEW_REPRESENTATIONS`,
+used by `StorageTests` and `LocalIngressTests`). That module is
+auditor-co-owned and the builder may not edit it; aligning those two
+expectations with FW-M4 is routed to the coordinator.
 
 ## Witnesses
 

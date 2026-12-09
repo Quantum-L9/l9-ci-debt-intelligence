@@ -16,8 +16,8 @@
     "fingerprint": "failure_dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "mechanism": {
       "class": "code_scanning_ratchet",
-      "evidence_ref": "run:47301120016/job:144932703045#L3433",
-      "owner": "Quantum-L9/l9-ci-core"
+      "evidence_ref": "evidence_33ac8777b0efa830fa0954c10b6376d64b794792fee43cd53b7badf7ad830efb",
+      "owner": "repository_edf13ec767a4b2a28ea2024ca7506407636c28aefc88b731a9118a9f269cada2"
     },
     "observed_fingerprint_changed": null,
     "repeated": false
