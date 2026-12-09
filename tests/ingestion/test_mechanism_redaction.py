@@ -17,6 +17,7 @@ Spec: docs/specs/INT-MECH-REDACT.md.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
@@ -37,6 +38,20 @@ OWNER_FINDING = "cleartext-mechanism-owner:payload.failure.mechanism.owner"
 REF_FINDING = "cleartext-mechanism-evidence-ref:payload.failure.mechanism.evidence_ref"
 PSEUDONYM = "repository_" + "a" * 64
 DIGEST_REF = "evidence_" + "b" * 64
+
+# What base 31a8da7 stored for VALID (no `failure.mechanism`), captured by
+# ingesting it through IngestionService at that revision: (byte length,
+# sha256) of records/<id>.json and observations/<id>.json. Kept as digests so
+# the exact bytes are pinned without a fixture a formatter could rewrite.
+BASE_RECORD_ID = "cr_2429d0ca24d51febb5e1feb26f60f9f9a468a8b977d9301a94c152842ca3f009"
+BASE_RECORD_BYTES = (
+    602,
+    "b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db",
+)
+BASE_OBSERVATIONS_BYTES = (
+    746,
+    "b1d08ab32b4c893f432dced6d0ebd3434cc25324df017a727e7200a7792ed794",
+)
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -235,15 +250,17 @@ class MechanismIngestionTests(unittest.TestCase):
         """Byte-identical to what base 31a8da7 stored for the same fixture."""
         result = self.service.ingest(_envelope(_load(VALID)))
         self.assertEqual("accepted", result.status)
-        record = self.root / "records" / f"{result.record_id}.json"
-        observations = self.root / "observations" / f"{result.record_id}.json"
+        record = (self.root / "records" / f"{result.record_id}.json").read_bytes()
+        observations = (
+            self.root / "observations" / f"{result.record_id}.json"
+        ).read_bytes()
+        self.assertEqual(BASE_RECORD_ID, result.record_id)
         self.assertEqual(
-            (FIXTURES / "base-31a8da7.record.golden").read_bytes(),
-            record.read_bytes(),
+            BASE_RECORD_BYTES, (len(record), hashlib.sha256(record).hexdigest())
         )
         self.assertEqual(
-            (FIXTURES / "base-31a8da7.observations.golden").read_bytes(),
-            observations.read_bytes(),
+            BASE_OBSERVATIONS_BYTES,
+            (len(observations), hashlib.sha256(observations).hexdigest()),
         )
 
 

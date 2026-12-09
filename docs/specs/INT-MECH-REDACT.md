@@ -103,7 +103,7 @@ raised to the CTO as a cross-lane question; if the ruling changes them, only
 |---|---|---|---|
 | A1 | `owner-cleartext.known-bad.json` (`owner` = `Quantum-L9/l9-ci-core`) | accepted, record written (red) | quarantined; no record; cleartext in no admitted corpus file |
 | A2 | `evidence-ref-run-id.known-bad.json` (`evidence_ref` = `run:47301120016/job:…`) | accepted, record written (red) | quarantined; no record; run and job ids in no admitted corpus file |
-| A3 | Event without `failure.mechanism` (`tests/fixtures/producers/valid-resolver-feedback.json`) | record and observations bytes captured | byte-identical: `base-31a8da7.record.golden` sha256 `b42f5d3c…8d0db`, `base-31a8da7.observations.golden` sha256 `b1d08ab3…ed794` |
+| A3 | Event without `failure.mechanism` (`tests/fixtures/producers/valid-resolver-feedback.json`) | record and observations bytes captured | byte-identical: record `cr_2429d0ca…3f009` is 602 bytes with sha256 `b42f5d3c…8d0db`; its observations file is 746 bytes with sha256 `b1d08ab3…ed794` |
 | A4 | `pseudonymised.known-good.json`, and null `owner` / `evidence_ref` | accepted | accepted |
 | A5 | Existing redaction tests | pass | pass, unchanged |
 
@@ -111,12 +111,13 @@ raised to the CTO as a cross-lane question; if the ruling changes them, only
 records, observations, indexes and the ledger.
 
 The tests are in `tests/ingestion/test_mechanism_redaction.py`. The fixtures
-are in `tests/fixtures/producers/mech-redact/`. The two `base-31a8da7.*` files
-are the exact bytes base stored. They are compared byte for byte, so they
-must not be reformatted. They carry the `.golden` extension, not `.json`,
-because Organization CI's Biome check blocks on changed `.json` files and
-would require reformatting them. Biome skips unknown extensions
-(`files.ignoreUnknown`).
+are in `tests/fixtures/producers/mech-redact/`.
+
+The base bytes for A3 are pinned in the test as a byte length plus sha256 for
+each file. They were captured by ingesting the fixture through
+`IngestionService` at `31a8da7`. They are not kept as fixture files because
+Organization CI's Biome check would reformat a changed `.json` file and so
+destroy the very bytes it pins.
 
 ## Residual
 
