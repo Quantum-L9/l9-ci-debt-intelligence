@@ -40,7 +40,9 @@ def source_for_candidate(
 ) -> tuple[str, Path]:
     candidate_id = candidate["candidate_id"]
     kind = candidate["candidate_kind"]
-    if kind == "ast_grep":
+    if kind == "semgrep_reference":
+        relative = Path(f"semgrep-references/{candidate_id}.json")
+    elif kind == "ast_grep":
         relative = Path(f"ast-grep/{candidate_id}.yaml")
     elif kind == "sdk_architecture_contract":
         relative = Path(f"sdk-contracts/{candidate_id}.json")
@@ -73,16 +75,28 @@ def assemble_pack(
         raise PublicationGateError("SDK contract does not match compatibility matrix")
     catalog = load_json(compilation_path / "candidates.json")
     candidates = catalog.get("candidates", [])
+    # D22 / K08: only a candidate the compiler executed is ever packed; a
+    # fingerprint-only candidate is not_executable and never reaches a pack.
+    executable = {
+        str(row["candidate_id"])
+        for row in load_json(compilation_path / "executability.json").get(
+            "candidates", []
+        )
+        if row.get("status") == "executable"
+    }
     eligible = sorted(
         (
             candidate
             for candidate in candidates
             if candidate.get("state") == "promotion_eligible"
+            and candidate["candidate_id"] in executable
         ),
         key=lambda item: item["candidate_id"],
     )
     if not eligible:
-        raise PublicationGateError("no promotion-eligible candidates are available")
+        raise PublicationGateError(
+            "no promotion-eligible executable candidates are available"
+        )
     output_root = output_root.resolve()
     output_root.mkdir(parents=True, exist_ok=True)
     temporary = Path(
@@ -109,7 +123,11 @@ def assemble_pack(
             checksums[relative.as_posix()] = checksum
             rules.append(
                 {
-                    "canonical_rule_id": canonical_rule_id(candidate["candidate_id"]),
+                    "canonical_rule_id": (
+                        str(candidate["match_contract"]["canonical_rule_id"])
+                        if kind == "semgrep_reference"
+                        else canonical_rule_id(candidate["candidate_id"])
+                    ),
                     "candidate_id": candidate["candidate_id"],
                     "kind": kind,
                     "score": candidate["score"],

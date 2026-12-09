@@ -1,0 +1,16 @@
+{
+  "event_class": "verification_outcome",
+  "lifecycle_state": "NORMALIZED",
+  "limitations": [],
+  "payload_reference": {
+    "content_hash": "727a187d9b5ce27a538496292fb420ca0eb915a97427067c74f6c70eef05a568",
+    "producer_contract": "l9.intelligence-feedback-event/v1",
+    "sdk_schema_references": []
+  },
+  "producer_id": "Quantum-L9/l9-ci-debt-resolver",
+  "record_id": "cr_2429d0ca24d51febb5e1feb26f60f9f9a468a8b977d9301a94c152842ca3f009",
+  "redaction_status": "producer_redacted",
+  "schema_version": "l9.corpus-record/v1",
+  "source_event_id": "feedback_event_47c1ab47c61b61c593d3a7ffa15dfa6978d5b861dce001b659072068ad47eb79",
+  "superseded_by": null
+}

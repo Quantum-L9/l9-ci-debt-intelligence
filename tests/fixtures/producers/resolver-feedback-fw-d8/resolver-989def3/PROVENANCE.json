@@ -1,0 +1,48 @@
+{
+  "fixtures": [
+    {
+      "file": "feedback-event-mechanism-missing-class.invalid.json",
+      "sha256": "7b6724eeaebcc7d4e040631bbe834e2f468d052c361c56e274eb6cc712d5e032",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism-missing-class.invalid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    },
+    {
+      "file": "feedback-event-mechanism-not-object.invalid.json",
+      "sha256": "48c845c4c7851e638239d38d91db89895bd551cf6eea8f9dbadae22513d30c0b",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism-not-object.invalid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    },
+    {
+      "file": "feedback-event-mechanism-unknown-owner.valid.json",
+      "sha256": "397f3f1205f42530cca65c3d5c1c71b98c5d27fe59917dc3ae47a3c006dbd53d",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism-unknown-owner.valid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    },
+    {
+      "file": "feedback-event-mechanism-unknown-property.invalid.json",
+      "sha256": "ef43360c2642061877a2f6ab1d74b779564fec22764999470462c2c5cdb24efd",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism-unknown-property.invalid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    },
+    {
+      "file": "feedback-event-mechanism-wrong-type.invalid.json",
+      "sha256": "bbed7ca7cf6b333046f199b9dff29f55c3835037658d865ba06171870313e823",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism-wrong-type.invalid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    },
+    {
+      "file": "feedback-event-mechanism.valid.json",
+      "sha256": "0774c48c92c3bf78f547c0475ff62473dcc458cefdc006edbb6ec8c83766499d",
+      "source_path": "tests/fixtures/contracts/feedback-event-mechanism.valid.json",
+      "source_repository": "Quantum-L9/l9-ci-debt-resolver",
+      "source_revision": "989def385b1a49e450163bec87627a2c962ea705"
+    }
+  ],
+  "purpose": "Byte-for-byte copies of the Resolver's own failure.mechanism contract fixtures (RES-MECHANISM-FIELD, resolver PR #93). Intelligence never edits these; tests/ingestion/test_resolver_feedback_fw_d8.py asserts each file's sha256 against this manifest.",
+  "schema_version": "l9.intelligence-test-fixture-provenance/v1"
+}

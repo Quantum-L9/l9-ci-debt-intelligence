@@ -146,3 +146,27 @@ def path_token(*, repository_path: str, path_key: bytes) -> str:
     redaction while the filename does not.
     """
     return f"path_{_keyed_digest(path_key, repository_path, purpose='path-token')}"
+
+
+PSEUDONYM_JOIN_PROBE = "l9-pseudonym-join-probe/v1"
+"""A fixed, public repository-shaped string no real repository uses."""
+
+
+def pseudonym_keys_align(*, intelligence_key: bytes, feedback_key: bytes) -> bool:
+    """Whether two pseudonym keys give one repository one identity.
+
+    Feedback events (keyed by the feedback producer's key) and SDK-bundle and
+    historical records (keyed by Intelligence's key) land in the same corpus
+    field, so the two keys must yield the same pseudonym for the same
+    repository. This derives the pseudonym of `PSEUDONYM_JOIN_PROBE` under each
+    key and compares only the derived values, in constant time. The keys
+    themselves are never compared, returned or rendered.
+    """
+    return hmac.compare_digest(
+        repository_pseudonym(
+            repository=PSEUDONYM_JOIN_PROBE, pseudonym_key=intelligence_key
+        ),
+        repository_pseudonym(
+            repository=PSEUDONYM_JOIN_PROBE, pseudonym_key=feedback_key
+        ),
+    )

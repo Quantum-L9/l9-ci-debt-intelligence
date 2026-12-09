@@ -1,4 +1,4 @@
-"""A thin HTTP ingress for the Resolver's already-designed HTTPS transport.
+"""A thin HTTP ingress for the constellation's two corpus producers.
 
 `HTTPSFeedbackTransport` in `Quantum-L9/l9-ci-debt-resolver` posts a canonical
 `l9.intelligence-feedback-event/v1` document with a bearer token and an
@@ -8,6 +8,19 @@ bounded by its durable outbox, and everything else is permanent and
 dead-lettered. This module answers in exactly that vocabulary and does nothing
 else -- no retry, no backoff, no queue. A second retry mechanism here would
 fight the producer's outbox rather than serve it.
+
+`Quantum-L9/l9-ci-debt-lsp` posts the same way but in batches: its transport
+flushes the local spool as `application/x-ndjson`, one canonical
+`l9.telemetry-event/v1` document per line. There is no per-line header, so the
+event's own `event_id` carries identity and the corpus store absorbs replays.
+The LSP gzips each batch and says so with `Content-Encoding: gzip`; the
+ingress decodes it before anything else reads the body (see `_decode_body`).
+
+A batch with any rejected line answers 422. A 422 is a permanent rejection of
+malformed content, not a retry signal: both producers treat it as permanent and
+dead-letter the request, so one rejected line drops the whole batch. Lines that
+were accepted before the rejection stay stored, and a later replay of them
+dedupes against the corpus.
 
 The layer owns no learning logic. It authenticates, bounds the body, checks the
 idempotency header against the document that carries it, and hands the result
@@ -33,6 +46,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -40,6 +54,13 @@ from typing import Any
 
 from l9_debt_intelligence.contracts.errors import ContractError
 
+from .lsp_telemetry import (
+    PRODUCER_CONTRACT as LSP_TELEMETRY_CONTRACT,
+)
+from .lsp_telemetry import (
+    LspTelemetryAdapter,
+    LspTelemetryError,
+)
 from .resolver_feedback import ResolverFeedbackAdapter, ResolverFeedbackError
 from .service import IngestionService
 
@@ -49,6 +70,17 @@ DEFAULT_PATH = "/api/v1/events"
 # feedback event is a few kilobytes. This bound exists to refuse abuse, not to
 # constrain legitimate producer growth.
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
+
+#: The only content codings the ingress decodes. ``identity`` is the RFC 9110
+#: name for "no coding". Anything else is refused with 415 rather than read as
+#: if it were plain, because an unknown coding cannot be validated.
+_IDENTITY_CODINGS = frozenset({"", "identity"})
+_GZIP_CODING = "gzip"
+
+#: A batch response reports at most this many per-event results. The counts are
+#: always complete; the list is bounded so one pathological batch cannot make
+#: the response larger than the request the producer sent.
+MAX_REPORTED_RESULTS = 50
 
 # Dispositions the ingestion service can return, mapped to the status codes the
 # producer's transport already understands.
@@ -96,6 +128,7 @@ class FeedbackIngress:
         service: IngestionService,
         adapter: ResolverFeedbackAdapter,
         bearer_token: str,
+        telemetry_adapter: LspTelemetryAdapter | None = None,
         path: str = DEFAULT_PATH,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     ) -> None:
@@ -103,6 +136,7 @@ class FeedbackIngress:
             raise ValueError("ingress bearer token is required")
         self._service = service
         self._adapter = adapter
+        self._telemetry = telemetry_adapter or LspTelemetryAdapter()
         self._bearer_token = bearer_token
         self._path = path
         self._max_body_bytes = max_body_bytes
@@ -141,12 +175,25 @@ class FeedbackIngress:
             return _error(401, "bearer authentication failed")
         if len(body) > self._max_body_bytes:
             return _error(413, "payload too large")
+        decoded = self._decode_body(headers, body)
+        if isinstance(decoded, IngressResponse):
+            return decoded
+        body = decoded
+        content_type = self._header(headers, "Content-Type") or ""
+        if content_type.split(";", 1)[0].strip().lower() == "application/x-ndjson":
+            return self._handle_batch(body)
         try:
             native = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return _error(422, "body is not valid UTF-8 JSON")
         if not isinstance(native, dict):
             return _error(422, "body is not a JSON object")
+
+        # The two producers differ only in the document they send. Routing on
+        # the document's own schema_version keeps a single endpoint for both and
+        # means a producer cannot be misread because it set the wrong header.
+        if native.get("schema_version") == LSP_TELEMETRY_CONTRACT:
+            return self._ingest_telemetry(native)
 
         # The producer sends the event's own idempotency key in the header. If
         # the two disagree, the request is not the document it claims to be.
@@ -173,6 +220,154 @@ class FeedbackIngress:
         return IngressResponse(
             status=_DISPOSITION_STATUS.get(result.status, 422),
             document=result.as_dict(),
+        )
+
+    def _decode_body(
+        self,
+        headers: Mapping[str, str],
+        body: bytes,
+    ) -> bytes | IngressResponse:
+        """Undo the request's content coding, bounded by the body-size limit.
+
+        The limit applies to the decoded size: a few kilobytes of gzip can
+        expand to gigabytes, so decompression stops one byte past the limit and
+        the request is refused with 413 rather than buffered. An unknown or
+        stacked coding answers 415, and a stream that is not valid gzip answers
+        400; neither is retried by either producer.
+        """
+        coding = (self._header(headers, "Content-Encoding") or "").strip().lower()
+        if coding in _IDENTITY_CODINGS:
+            return body
+        if coding != _GZIP_CODING:
+            return _error(415, "unsupported Content-Encoding")
+        return self._gunzip(body)
+
+    def _gunzip(self, body: bytes) -> bytes | IngressResponse:
+        limit = self._max_body_bytes
+        output = bytearray()
+        remaining = body
+        # A gzip body may hold several members back to back (RFC 1952 2.2);
+        # each is decoded in turn, and the bound covers all of them together.
+        while True:
+            decoder = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+            try:
+                chunk = decoder.decompress(remaining, limit - len(output) + 1)
+            except zlib.error:
+                return _error(400, "body is not a valid gzip stream")
+            output += chunk
+            if len(output) > limit or decoder.unconsumed_tail:
+                return _error(413, "decompressed payload too large")
+            if not decoder.eof:
+                return _error(400, "body is not a valid gzip stream")
+            remaining = decoder.unused_data
+            if not remaining:
+                return bytes(output)
+
+    def _ingest_telemetry(self, document: dict[str, Any]) -> IngressResponse:
+        try:
+            envelope = self._telemetry.project(document)
+        except (LspTelemetryError, ContractError) as error:
+            return _error(422, str(error))
+        try:
+            result = self._service.ingest(envelope)
+        except OSError:
+            return _error(503, "ingestion storage is temporarily unavailable")
+        return IngressResponse(
+            status=_DISPOSITION_STATUS.get(result.status, 422),
+            document=result.as_dict(),
+        )
+
+    def _handle_batch(self, body: bytes) -> IngressResponse:
+        """Ingest one NDJSON batch of LSP telemetry events.
+
+        The LSP transport spools events and flushes them as newline-delimited
+        canonical JSON. There is no per-line header, so the event's own
+        `event_id` carries identity and the corpus store absorbs duplicates on
+        replay. A batch containing any rejected document answers 422, which is
+        a permanent rejection: the producer dead-letters the whole batch rather
+        than retrying it. Acknowledging the batch instead would hide the
+        rejected lines.
+        """
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            return _error(422, "body is not valid UTF-8")
+        documents: list[dict[str, Any]] = []
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                document = json.loads(line)
+            except json.JSONDecodeError:
+                return _error(422, f"line {number} is not valid JSON")
+            if not isinstance(document, dict):
+                return _error(422, f"line {number} is not a JSON object")
+            documents.append(document)
+        if not documents:
+            return _error(422, "batch contains no events")
+
+        accepted = 0
+        duplicate = 0
+        results: list[dict[str, Any]] = []
+        rejected: list[dict[str, Any]] = []
+        for document in documents:
+            event_id = document.get("event_id")
+            if document.get("schema_version") != LSP_TELEMETRY_CONTRACT:
+                rejected.append(
+                    {
+                        "event_id": event_id,
+                        "status": "rejected",
+                        "reason": "unsupported schema_version",
+                    }
+                )
+                continue
+            try:
+                envelope = self._telemetry.project(document)
+            except (LspTelemetryError, ContractError) as error:
+                rejected.append(
+                    {"event_id": event_id, "status": "rejected", "reason": str(error)}
+                )
+                continue
+            try:
+                result = self._service.ingest(envelope)
+            except OSError:
+                return _error(503, "ingestion storage is temporarily unavailable")
+            if result.status == "accepted":
+                accepted += 1
+            elif result.status == "duplicate":
+                duplicate += 1
+            else:
+                rejected.append(
+                    {
+                        "event_id": event_id,
+                        "status": result.status,
+                        "reason": "ingestion quarantined the event",
+                    }
+                )
+                continue
+            results.append({"event_id": event_id, "status": result.status})
+
+        if rejected:
+            status = 422
+            disposition = "partial" if (accepted or duplicate) else "rejected"
+        elif accepted:
+            status = 201
+            disposition = "accepted"
+        else:
+            status = 200
+            disposition = "duplicate"
+
+        reported = (results + rejected)[:MAX_REPORTED_RESULTS]
+        return IngressResponse(
+            status=status,
+            document={
+                "schema_version": "l9.ingestion-batch-result/v1",
+                "status": disposition,
+                "accepted": accepted,
+                "duplicate": duplicate,
+                "rejected": len(rejected),
+                "results": reported,
+            },
         )
 
 

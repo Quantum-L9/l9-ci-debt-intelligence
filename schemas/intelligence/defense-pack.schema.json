@@ -75,11 +75,7 @@
     "signature_metadata": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "required",
-        "algorithm",
-        "signed_value"
-      ],
+      "required": ["required", "algorithm", "signed_value"],
       "properties": {
         "required": {
           "const": true
@@ -126,6 +122,7 @@
           "enum": [
             "ast_grep",
             "sdk_architecture_contract",
+            "semgrep_reference",
             "generated_invariant"
           ]
         },

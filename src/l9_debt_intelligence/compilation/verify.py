@@ -12,6 +12,10 @@ from l9_debt_intelligence.snapshots.hashing import (
 
 from .errors import CompilationVerificationError
 
+#: Marks of a fingerprint placeholder presented as a rule (D22). Any verified
+#: artifact carrying one is refused, whatever its manifest says.
+PLACEHOLDER_MARKERS = (b"L9_CANDIDATE_", b"candidate_placeholder")
+
 
 def verify_compilation(path: Path) -> dict[str, Any]:
     path = path.resolve()
@@ -28,6 +32,7 @@ def verify_compilation(path: Path) -> dict[str, Any]:
         "invariants": path / "generated-invariants.json",
         "regression-fixtures": (path / "regression-fixtures.json"),
         "regression-results": (path / "regression-results.json"),
+        "executability": path / "executability.json",
     }
     for key, expected_hash in manifest["artifact_hashes"].items():
         artifact = file_map.get(key)
@@ -37,6 +42,12 @@ def verify_compilation(path: Path) -> dict[str, Any]:
             artifact = path / prefix / f"{candidate_id}.{extension}"
         if not artifact.is_file():
             raise CompilationVerificationError(f"missing compiler artifact: {key}")
+        if key.startswith(("ast-grep/", "sdk-contracts/", "semgrep-references/")):
+            content = artifact.read_bytes()
+            if any(marker in content for marker in PLACEHOLDER_MARKERS):
+                raise CompilationVerificationError(
+                    f"placeholder rule is not a rule (D22): {key}"
+                )
         if artifact.suffix == ".json":
             document = json.loads(artifact.read_text(encoding="utf-8"))
             actual = sha256_bytes(canonical_json(document))
@@ -64,6 +75,7 @@ def verify_compilation(path: Path) -> dict[str, Any]:
     output_hash = sha256_bytes(canonical_json(deterministic_document))
     if output_hash != manifest["deterministic_output_hash"]:
         raise CompilationVerificationError("compiler deterministic hash mismatch")
+    executable = _executable_candidates(path, manifest)
     if manifest["regression_summary"]["failed"] != 0:
         raise CompilationVerificationError("compiler regressions contain failures")
     return {
@@ -74,5 +86,26 @@ def verify_compilation(path: Path) -> dict[str, Any]:
         "analysis_run_id": manifest["analysis_run_id"],
         "candidate_count": manifest["candidate_count"],
         "verified_artifact_count": len(manifest["artifact_hashes"]),
+        "executable_candidate_count": len(executable),
         "deterministic_output_hash": output_hash,
     }
+
+
+def _executable_candidates(path: Path, manifest: dict[str, Any]) -> list[str]:
+    """Candidates marked executable, each backed by its verified reference."""
+    if "executability" not in manifest["artifact_hashes"]:
+        raise CompilationVerificationError(
+            "compiler manifest has no executability catalog"
+        )
+    catalog = json.loads((path / "executability.json").read_text(encoding="utf-8"))
+    executable = [
+        str(row["candidate_id"])
+        for row in catalog.get("candidates", [])
+        if row.get("status") == "executable"
+    ]
+    for candidate_id in executable:
+        if f"semgrep-references/{candidate_id}" not in manifest["artifact_hashes"]:
+            raise CompilationVerificationError(
+                f"executable candidate has no verified reference: {candidate_id}"
+            )
+    return executable
