@@ -15,16 +15,17 @@ import datetime as dt
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 import pyarrow.parquet as pq
 
+from l9_debt_intelligence.contracts.canonical import canonical_json
 from l9_debt_intelligence.ingestion.service import IngestionService
 from l9_debt_intelligence.snapshots import builder as builder_module
 from l9_debt_intelligence.snapshots.builder import build_snapshot
 from l9_debt_intelligence.snapshots.errors import SnapshotVerificationError
-from l9_debt_intelligence.snapshots.hashing import sha256_file
+from l9_debt_intelligence.snapshots.hashing import sha256_bytes, sha256_file
 from l9_debt_intelligence.snapshots.models import PartitionPlan
 from l9_debt_intelligence.snapshots.parquet import write_partition
 from l9_debt_intelligence.snapshots.verify import verify_snapshot
@@ -77,7 +78,9 @@ class SnapshotWriterIndependenceTests(unittest.TestCase):
                 snapshots_root=root / "native",
                 clock=fixed_clock,
             )
-            with mock.patch.object(builder_module, "write_partition", _foreign_writer):
+            with unittest.mock.patch.object(
+                builder_module, "write_partition", _foreign_writer
+            ):
                 foreign = build_snapshot(
                     storage_root=storage,
                     snapshots_root=root / "foreign",
@@ -108,7 +111,9 @@ class SnapshotWriterIndependenceTests(unittest.TestCase):
             first = build_snapshot(
                 storage_root=storage, snapshots_root=snapshots, clock=fixed_clock
             )
-            with mock.patch.object(builder_module, "write_partition", _foreign_writer):
+            with unittest.mock.patch.object(
+                builder_module, "write_partition", _foreign_writer
+            ):
                 again = build_snapshot(
                     storage_root=storage, snapshots_root=snapshots, clock=fixed_clock
                 )
@@ -149,9 +154,6 @@ class SnapshotWriterIndependenceTests(unittest.TestCase):
             manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
             for entry in manifest["partitions"]:
                 del entry["content_sha256"]
-            from l9_debt_intelligence.contracts.canonical import canonical_json
-            from l9_debt_intelligence.snapshots.hashing import sha256_bytes
-
             legacy = {
                 key: manifest[key]
                 for key in (
