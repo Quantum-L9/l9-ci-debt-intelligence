@@ -26,8 +26,8 @@ from l9_debt_intelligence.ingestion.identity import (
     repository_pseudonym,
 )
 
-KEY_A = "test-intelligence-key-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-KEY_B = "test-feedback-key-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+KEY_A = "test_intelligence_pseudonym_material_one_0123456789"
+KEY_B = "test_feedback_pseudonym_material_two_9876543210abcd"
 INTEL = "L9_INTELLIGENCE_PSEUDONYM_KEY"
 FEEDBACK = "L9_FEEDBACK_PSEUDONYM_KEY"
 
