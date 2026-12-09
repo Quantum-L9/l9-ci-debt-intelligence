@@ -202,7 +202,10 @@ class GitHubHistoricalProvider:
                     attempt = job.get("run_attempt")
                     if include_logs:
                         log_path = f"/{repo}/actions/jobs/{job_id}/logs"
-                        response = self._raw_request(log_path, accept="text/plain")
+                        # GitHub answers `Accept: text/plain` on this endpoint
+                        # with HTTP 415 ("Must accept 'application/json'") and
+                        # serves the plain-text log under the JSON media type.
+                        response = self._raw_request(log_path)
                         if response.status == 200:
                             log = self._obs(
                                 repository,
