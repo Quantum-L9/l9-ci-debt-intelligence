@@ -14,8 +14,16 @@ repository observes a failed `Nightly findings sink (Core)` run and calls
 expects such a caller (see F2), but none exists.
 
 **Recommendation:** option (a), a dedicated `workflow_run` listener in `l9-ci-core` owned by CTO-CORE.
-It is a new file that no consumer reads, so it satisfies D19. It is the only option that works with the
-Resolver workflow as merged, with no new token. The counterexample against (b) and (c) is in F6.
+
+- **D19.** It is a new file that no consumer reads, so it satisfies D19 *provided* it is outside the org
+  ruleset's required-workflow set. The 2026-12-09 relay below discharges that condition: ruleset 21895545
+  requires only `org-ci.yml`.
+- **Token.** It is the only option that works with the Resolver workflow as merged and needs no new token.
+  That holds *provided* (b)(i) stays UNVERIFIED, meaning no one has shown that a Resolver token can read a
+  public Core run's logs and artifacts. It also holds only *if* Core can see `L9_FEEDBACK_*`, which is still
+  UNKNOWN.
+
+The counterexample against (b) and (c) is under "Recommendation".
 
 ## Revisions read
 
@@ -37,7 +45,7 @@ source `.github@ec3f5c67`. L9-OWNER-001 (one authoritative owner per concept) is
 
 | Repository | What exists | Sees Core nightly failures? |
 |---|---|---|
-| l9-ci-core | No `workflow_run` trigger in any `.github/workflows/*.yml`. The only match is a comment in `release-runner.yml:15`. No reference to `resolver-feedback`, `L9_FEEDBACK_TOKEN` or `l9-ci-debt-resolver` workflows. | No |
+| l9-ci-core | No `workflow_run` trigger in any `.github/workflows/*.yml`, and no reference to `resolver-feedback`, `L9_FEEDBACK_TOKEN` or `l9-ci-debt-resolver` workflows. (`release-runner.yml:15` holds no `workflow_run`. It only matched an earlier search for the word `workflows`.) | No |
 | l9-ci-debt-resolver | `resolver-feedback.yml` is `on: workflow_call` only (line 19). `phase-5-intelligence-feedback.yml` runs on `pull_request`/`push` and validates schemas. It does not publish. `docs/templates/resolver-feedback-listener.yml` is a copy-me template that lists `"L9 Nightly"` but is not installed anywhere. | No |
 | l9-ci-debt-intelligence | `.github/workflows/resolver-feedback-listener.yml@31a8da77` listens to `workflow_run` on 12 workflow names. The nightly name is `"Deep nightly"`, which is Intelligence's own `deep-plan.yml:18`. It pins `resolver-feedback.yml@a0c000ca`, behind main `989def38`. | No. `workflow_run` fires only for workflows in its own repository. |
 | l9-ci-sdk | No `workflow_run`, no `resolver-feedback` reference in `.github/`. | No |
@@ -77,8 +85,8 @@ It runs on `schedule: "47 8 * * *"` and `workflow_dispatch` (lines 28-36), and i
 rises, or when an audit is incomplete (header lines 21-23). So a failure is usually a finding signal, not an
 infrastructure fault. Core already holds `L9_GITHUB_READ_TOKEN` and `L9_NIGHTLY_APP_PRIVATE_KEY` (names only,
 lines 62, 2459). Whether Core can see `L9_FEEDBACK_*` is UNKNOWN: org secrets cannot be listed from here.
-Intelligence's listener reached the ingress with them (run 47451744017, HTTP 201 per
-`DISCOVERY-2026-12-03`), so they exist in at least one repository.
+Intelligence's listener reached the ingress with them (run 47451744017 at `76cdc5ea`, HTTP 201 per
+`evidence/RECONCILE-2026-12-05.md:119` and `campaign.json:199`), so they exist in at least one repository.
 
 ### F4 — Core guards that a new Core workflow would meet
 
@@ -104,7 +112,9 @@ Rejected fourth shape: a final `if: failure()` job inside `nightly-sink.yml`. Th
 
 ## Recommendation (question 3)
 
-Use **(a)**. CTO-CORE adds one new Core workflow, a `workflow_run` listener on
+Use **(a)**. It meets D19 only while it stays outside the ruleset's required-workflow set (discharged
+below). It is the no-new-token option only while (b)(i) stays UNVERIFIED and if Core can see
+`L9_FEEDBACK_*` (UNKNOWN). CTO-CORE adds one new Core workflow, a `workflow_run` listener on
 `"Nightly findings sink (Core)"` with `conclusion == 'failure'`. It calls
 `resolver-feedback.yml@<Resolver main merge SHA, currently 989def38>` with `run-id` and
 `attempt-number: ${{ github.event.workflow_run.run_attempt }}`, `permissions: contents: read, actions: read`,
@@ -118,15 +128,35 @@ poller calls `resolver-feedback.yml` with `repository: Quantum-L9/l9-ci-core`. A
 Core's job logs with `${{ github.token }}` (line 81), which is Resolver's installation token. That token is
 scoped to Resolver. If GitHub refuses it for another repository's log or artifact download, acquisition ends
 `usable=false` and no event is published. The run looks green and says nothing. That is the failure F1
-describes, moved one level down. Fixing it requires a token input on the reusable workflow, which is a
-contract change to every caller's interface. The Core listener (a) never meets this case, because its
+describes, moved one level down. *If* GitHub refuses the token, and that refusal is UNVERIFIED, the fix
+requires a token input on the reusable workflow. That is a contract change to every caller's interface. The Core listener (a) never meets this case, because its
 token belongs to the repository whose run failed. (c) meets the same case, and also gives feedback
 production a second owner.
 
 Counter-counterexample (the risk in a): if org ruleset 21895545 or a Core test treats any new
 `.github/workflows/*.yml` as a required or consumer-facing workflow, (a) changes what consumers run and
-D19 stops it. I found no such rule in the files read (F4). Ruleset contents are UNKNOWN from this session.
-CTO-CORE must confirm that before it opens the PR.
+D19 stops it. I found no such rule in the files read (F4). I could not read the ruleset from this session.
+The 2026-12-09 relay below reports that it requires only `org-ci.yml`, which rules this case out at the
+ruleset level. Core's own workflow tests (F4) remain CTO-CORE's to keep green.
+
+## 2026-12-09 — CTO-CORE relay via master, read-only
+
+This evidence was attributed "CTO-CORE relay via master, 2026-12-09, read-only". This session did not read
+it itself.
+
+- **Core nightly-sink runs.** Each is a `schedule` run, attempt 1, `conclusion failure`:
+  - 48023458856 @`a4f5df5e` (2026-12-08)
+  - 47784106605 (2026-12-07)
+  - 47629907112 (2026-12-06)
+  - 47501114299 (2026-12-05)
+  - 47301120016 @`e59d14cb` (2026-12-04)
+
+  None of them reached resolver feedback (F1).
+- **Ruleset 21895545** requires only `org-ci.yml`. A new standalone Core workflow is therefore outside its
+  required set, which discharges the ruleset half of (a)'s D19 condition.
+- **`L9_FEEDBACK_TOKEN` / `L9_FEEDBACK_PSEUDONYM_KEY` visibility in Core:** still UNKNOWN. The proxy
+  returned 403 on the secrets endpoints.
+- **Decision:** the master adopted option (a), with CTO-CORE as single writer (2026-12-09 00:54Z).
 
 ## Not run
 
