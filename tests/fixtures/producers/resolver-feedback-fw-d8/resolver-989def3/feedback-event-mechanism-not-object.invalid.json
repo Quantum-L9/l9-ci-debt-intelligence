@@ -1,0 +1,57 @@
+{
+  "correlation": {
+    "capability_profile": [
+      "python"
+    ],
+    "contract_ids": [],
+    "entity_count": 1,
+    "finding_ids": [],
+    "language_families": [
+      "python"
+    ],
+    "related_test_count": 1
+  },
+  "event_id": "feedback_event_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "event_type": "resolution_succeeded",
+  "failure": {
+    "attempt_number": 1,
+    "category": "test_failure",
+    "confidence_bucket": "high",
+    "fingerprint": "failure_dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "mechanism": "code_scanning_ratchet",
+    "observed_fingerprint_changed": null,
+    "repeated": false
+  },
+  "idempotency_key": "feedback_idempotency_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "limitations": [],
+  "occurred_at": "2026-07-19T00:00:00Z",
+  "provenance": {
+    "attempt_id_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+    "classification_id_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+    "evidence_id_hashes": [
+      "1111111111111111111111111111111111111111111111111111111111111111"
+    ],
+    "remediation_plan_id_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+    "rerun_id_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+    "snapshot_id_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "provider": "github_actions",
+  "repository_pseudonym": "repository_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "resolution": {
+    "changed_file_count": 1,
+    "changed_line_bucket": "1_10",
+    "remediation_class": "bounded_source",
+    "remote_push_performed": true,
+    "rerun_observed": true,
+    "terminal_state": "clean"
+  },
+  "resolver_version": "0.6.0",
+  "schema_version": "l9.intelligence-feedback-event/v1",
+  "validation": {
+    "duration_bucket": "10_60s",
+    "graph_delta_accepted": true,
+    "result": "passed",
+    "result_id_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "step_count": 4
+  }
+}
