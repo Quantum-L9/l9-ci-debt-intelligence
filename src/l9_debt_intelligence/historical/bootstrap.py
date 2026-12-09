@@ -19,6 +19,7 @@ from .acquisition import CheckpointStore, HistoricalHarvester, HistoricalProvide
 from .admission import HistoricalEventProjector
 from .bundle_attribution import (
     BundleAttribution,
+    BundleAttributionError,
     attribute_bundle_pair,
     head_validation,
 )
@@ -53,6 +54,7 @@ class BootstrapResult:
     admission_results: tuple[IngestionResult, ...]
     source_set_digest: str
     bundle_attribution: BundleAttribution | None = None
+    bundle_attribution_refusal: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         document: dict[str, Any] = {
@@ -72,6 +74,13 @@ class BootstrapResult:
                 "validation": self.bundle_attribution.validation,
                 "canonical_events": len(self.bundle_attribution.events),
                 "paths": [item.as_dict() for item in self.bundle_attribution.paths],
+            }
+        if self.bundle_attribution_refusal is not None:
+            # The pull request's own events above were admitted; only the
+            # canonical attribution was refused, and the receipt says why.
+            document["bundle_attribution"] = {
+                "refused": self.bundle_attribution_refusal,
+                "canonical_events": 0,
             }
         return document
 
@@ -132,14 +141,19 @@ def run_bootstrap(
         for event in native_events
     )
     attribution = None
+    refusal = None
     if bundle_pair is not None:
-        attribution = _attribute(
-            bundle_pair,
-            harvest.observations,
-            repository=repository,
-            pr_number=pr_number,
-            pseudonym_key=pseudonym_key,
-        )
+        try:
+            attribution = _attribute(
+                bundle_pair,
+                harvest.observations,
+                repository=repository,
+                pr_number=pr_number,
+                pseudonym_key=pseudonym_key,
+            )
+        except (BundleAttributionError, ValueError) as exc:
+            refusal = str(exc)
+    if attribution is not None:
         results += tuple(
             ingress.ingest_or_correct(ingress_adapter.project(event))
             for event in attribution.events
@@ -155,6 +169,7 @@ def run_bootstrap(
         admission_results=results,
         source_set_digest=harvest.source_set_digest,
         bundle_attribution=attribution,
+        bundle_attribution_refusal=refusal,
     )
 
 
@@ -291,7 +306,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     produced = result.native_events or (
         result.bundle_attribution is not None and result.bundle_attribution.events
     )
-    return 0 if produced and statuses.issubset(allowed_statuses) else 3
+    refused = result.bundle_attribution_refusal is not None
+    if refused or not produced or not statuses.issubset(allowed_statuses):
+        return 3
+    return 0
 
 
 def _bundle_pair(
