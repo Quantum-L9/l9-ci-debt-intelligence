@@ -1,14 +1,10 @@
 {
   "correlation": {
-    "capability_profile": [
-      "python"
-    ],
+    "capability_profile": ["python"],
     "contract_ids": [],
     "entity_count": 1,
     "finding_ids": [],
-    "language_families": [
-      "python"
-    ],
+    "language_families": ["python"],
     "related_test_count": 1
   },
   "event_id": "feedback_event_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -31,9 +27,7 @@
   "provenance": {
     "attempt_id_hash": "4444444444444444444444444444444444444444444444444444444444444444",
     "classification_id_hash": "2222222222222222222222222222222222222222222222222222222222222222",
-    "evidence_id_hashes": [
-      "1111111111111111111111111111111111111111111111111111111111111111"
-    ],
+    "evidence_id_hashes": ["1111111111111111111111111111111111111111111111111111111111111111"],
     "remediation_plan_id_hash": "3333333333333333333333333333333333333333333333333333333333333333",
     "rerun_id_hash": "5555555555555555555555555555555555555555555555555555555555555555",
     "snapshot_id_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"

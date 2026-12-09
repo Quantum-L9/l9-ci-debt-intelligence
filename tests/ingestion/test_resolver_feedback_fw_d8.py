@@ -13,9 +13,14 @@ each and all of them -- before the Resolver turns emission on. These tests are
 that qualification. The decisions they pin are recorded in
 ``docs/specs/INT-FW-D8-CONSUMER.md``.
 
-The Resolver's own mechanism fixtures are copied byte for byte under
-``resolver-989def3/``; ``PROVENANCE.json`` binds each to its source path and
-revision and is checked here. Everything else in the fixture directory is
+The Resolver's own mechanism fixtures are copied under ``resolver-989def3/``.
+``PROVENANCE.json`` binds each to its source path, revision and the sha256 of
+the Resolver's exact bytes. The files on disk are formatted by this
+repository's JSON formatter (Biome); the Resolver writes its fixtures as
+``json.dumps(document, indent=2, sort_keys=True) + "\\n"``, so the test
+re-derives the Resolver's bytes from the parsed content and checks the
+recorded sha256. Content is therefore proven identical to the source, not
+merely similar. Everything else in the fixture directory is
 Intelligence-authored and is named as such.
 """
 
@@ -35,7 +40,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from l9_debt_intelligence.contracts.canonical import sha256_document
+from l9_debt_intelligence.contracts.canonical import canonical_json, sha256_document
 from l9_debt_intelligence.ingestion.learning import LearningProjector
 from l9_debt_intelligence.ingestion.resolver_feedback import (
     ResolverFeedbackAdapter,
@@ -52,6 +57,9 @@ FIXTURES = ROOT / "tests/fixtures/producers/resolver-feedback-fw-d8"
 RESOLVER_FIXTURES = FIXTURES / "resolver-989def3"
 BASE_RECORD = FIXTURES / "valid-resolver-feedback.base-31a8da7.corpus-record.json"
 
+# sha256 of the record bytes base main 31a8da7 wrote, as captured before this
+# change. Pins the re-derived bytes to the captured ones.
+BASE_RECORD_SHA256 = "b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db"
 RESOLVER_REVISION = "989def385b1a49e450163bec87627a2c962ea705"
 SUBJECT_UNBOUND = "no SDK evidence: subject_unbound"
 
@@ -101,6 +109,17 @@ def old_event() -> dict[str, Any]:
     return document
 
 
+def base_record_bytes() -> bytes:
+    """The exact bytes base main 31a8da7's store wrote for the old fixture.
+
+    The store writes ``canonical_json(record) + b"\\n"``; the checked-in copy is
+    formatter-owned, so its bytes are re-derived from its content.
+    """
+    encoded = canonical_json(json.loads(BASE_RECORD.read_text("utf-8"))) + b"\n"
+    assert hashlib.sha256(encoded).hexdigest() == BASE_RECORD_SHA256
+    return encoded
+
+
 def new_service(root: Path) -> IngestionService:
     return IngestionService(
         event_schema=EVENT_SCHEMA,
@@ -126,7 +145,11 @@ class FixtureProvenanceTests(unittest.TestCase):
                 self.assertEqual(
                     f"tests/fixtures/contracts/{name}", entry["source_path"]
                 )
-                digest = hashlib.sha256((RESOLVER_FIXTURES / name).read_bytes())
+                parsed = json.loads((RESOLVER_FIXTURES / name).read_text("utf-8"))
+                resolver_bytes = (
+                    json.dumps(parsed, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+                )
+                digest = hashlib.sha256(resolver_bytes)
                 self.assertEqual(entry["sha256"], digest.hexdigest())
 
     def test_every_fixture_has_a_declared_verdict(self) -> None:
@@ -239,7 +262,7 @@ class StorageTests(unittest.TestCase):
         result = self.service.ingest(self.adapter.project(old_event()))
         self.assertEqual("accepted", result.status)
         stored = (self.root / "records" / f"{result.record_id}.json").read_bytes()
-        self.assertEqual(BASE_RECORD.read_bytes(), stored)
+        self.assertEqual(base_record_bytes(), stored)
 
     def test_new_representations_are_accepted_stored_and_verifiable(self) -> None:
         for name in NEW_REPRESENTATIONS:
@@ -392,7 +415,7 @@ class LocalIngressTests(unittest.TestCase):
         old_record = (
             self.storage / "records" / f"{record_ids[old_event()['event_id']]}.json"
         )
-        self.assertEqual(BASE_RECORD.read_bytes(), old_record.read_bytes())
+        self.assertEqual(base_record_bytes(), old_record.read_bytes())
 
     def test_a_malformed_mechanism_is_refused_and_nothing_is_stored(self) -> None:
         status, body = self.post(

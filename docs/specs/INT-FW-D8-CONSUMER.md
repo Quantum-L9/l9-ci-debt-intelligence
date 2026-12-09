@@ -54,9 +54,13 @@ emission. Base: Intelligence `main` `31a8da7`. Producer reference:
 ## Fixtures
 
 - `tests/fixtures/producers/resolver-feedback-fw-d8/resolver-989def3/` — the
-  Resolver's six `tests/fixtures/contracts/feedback-event-mechanism*.json`,
-  byte-for-byte; `PROVENANCE.json` records source repository, path, revision
-  and sha256, asserted by the tests.
+  Resolver's six `tests/fixtures/contracts/feedback-event-mechanism*.json`.
+  `PROVENANCE.json` records source repository, path, revision and the sha256
+  of the Resolver's exact bytes. On disk the files are Biome-formatted (this
+  repository's JSON formatter owns `.json`); the Resolver writes them as
+  `json.dumps(document, indent=2, sort_keys=True) + "\n"`, so the test
+  re-derives those exact bytes from the content and asserts the recorded
+  sha256. Byte identity with the source is proven, not assumed.
 - Intelligence-authored positives (derived from the Resolver's
   `feedback-event-mechanism.valid.json` with a distinct deterministic event id;
   the Resolver ships no event fixture for these two additions):
@@ -67,7 +71,10 @@ emission. Base: Intelligence `main` `31a8da7`. Producer reference:
   (`.invalid.json`), all expected `reject`.
 - `valid-resolver-feedback.base-31a8da7.corpus-record.json` — the corpus
   record base `main` `31a8da7` wrote for the existing
-  `valid-resolver-feedback.json`, captured before this change.
+  `valid-resolver-feedback.json`, captured before this change. Biome-formatted
+  on disk; the store writes `canonical_json(record) + "\n"`, so the test
+  re-derives those bytes and pins them to the captured sha256
+  `b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db`.
 
 Expected consumer verdicts are the `CONSUMER_VERDICTS` table in
 `tests/ingestion/test_resolver_feedback_fw_d8.py`; every fixture has one.
