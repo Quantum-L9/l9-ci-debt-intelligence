@@ -2,12 +2,10 @@ name: Publish signed defense pack
 on:
   workflow_dispatch:
     inputs:
-      compilation_artifact:
-        description: Name of the verified compilation artifact
-        required: true
-        type: string
-      compilation_run_id:
-        description: ID of the workflow run that uploaded the compilation artifact
+      compilation_release_tag:
+        description: >-
+          Tag of the draft staging release on this repository whose
+          compilation.tar.gz asset holds the verified compilation
         required: true
         type: string
       pack_version:
@@ -44,9 +42,15 @@ jobs:
       name: defense-${{ inputs.channel }}
     steps:
       - name: Checkout immutable revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      # Pin the interpreter: the default on PATH varies by runner image, and
+      # the dev extra's l9-ci pin requires Python >= 3.12.
+      - name: Use Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
       - name: Validate signing secret
         env:
           PRIVATE_KEY_B64: ${{ secrets.L9_DEFENSE_PACK_PRIVATE_KEY_B64 }}
@@ -67,16 +71,35 @@ jobs:
             --no-input \
             -r requirements/snapshot.txt \
             -r requirements/publication.txt
-      - name: Download verified compilation
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.compilation_artifact }}
-          # v4 reads only the current run's artifacts unless both are given;
-          # this dispatched run uploads nothing, so the compilation is always
-          # another run's (tests/publication/test_publish_workflow_inputs.py).
-          run-id: ${{ inputs.compilation_run_id }}
-          github-token: ${{ github.token }}
-          path: incoming-compilation
+      # The compilation is built on the corpus host, which no Actions run can
+      # reach, so no run ever uploads it as an artifact; the operator stages it
+      # as a draft release asset instead (docs/campaigns/ci-fr01/lanes/
+      # LEARNED-RULE-E2E.md). verify-compilation below stays the integrity
+      # gate. The draft is left in place: the publication contract does not
+      # permit deleting it.
+      - name: Download staged compilation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_TAG: ${{ inputs.compilation_release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p incoming-compilation
+          gh release download "${STAGING_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern compilation.tar.gz \
+            --dir "${RUNNER_TEMP}"
+          test -f "${RUNNER_TEMP}/compilation.tar.gz" || {
+            echo "release ${STAGING_TAG} has no compilation.tar.gz" >&2
+            exit 1
+          }
+          if tar -tzf "${RUNNER_TEMP}/compilation.tar.gz" \
+            | grep -E '(^/|(^|/)\.\.(/|$))'; then
+            echo "staged compilation has an unsafe member path" >&2
+            exit 1
+          fi
+          tar -xzf "${RUNNER_TEMP}/compilation.tar.gz" \
+            --no-same-owner \
+            -C incoming-compilation
       - name: Restore signing key
         env:
           PRIVATE_KEY_B64: ${{ secrets.L9_DEFENSE_PACK_PRIVATE_KEY_B64 }}
