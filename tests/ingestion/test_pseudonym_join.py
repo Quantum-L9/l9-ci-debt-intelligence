@@ -16,8 +16,8 @@ import io
 import os
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from l9_debt_intelligence.cli import main
 from l9_debt_intelligence.ingestion.identity import (
@@ -41,7 +41,7 @@ def _run(env: dict[str, str], *extra: str) -> tuple[int, str, str]:
         if name not in (INTEL, FEEDBACK)
     }
     with (
-        mock.patch.dict(os.environ, {**cleared, **env}, clear=True),
+        unittest.mock.patch.dict(os.environ, {**cleared, **env}, clear=True),
         contextlib.redirect_stdout(stdout),
         contextlib.redirect_stderr(stderr),
     ):
