@@ -50,6 +50,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from l9_debt_intelligence.contracts.errors import ContractError
+from l9_debt_intelligence.contracts.learning_columns import REPOSITORY_PSEUDONYM
 
 SCHEMA_VERSION = "l9.learning-observation/v1"
 DEFAULT_SCHEMA = (
@@ -106,13 +107,33 @@ def _scope(payload: Mapping[str, Any], record_id: str) -> tuple[str, list[str]]:
     observation -- but it is recorded, because a corpus silently full of
     single-record scopes looks identical to a corpus with no recurrence.
     """
-    pseudonym = _text(payload.get("repository_pseudonym"))
+    supplied = _text(payload.get("repository_pseudonym"))
+    pseudonym = _pseudonym(supplied)
     if pseudonym is not None:
         return pseudonym, []
+    if supplied is not None:
+        # A producer field is not a pseudonym because of its name: a raw
+        # `owner/name` here reached the snapshot verbatim. The value is not
+        # repeated in the limitation, which is stored with the record.
+        return (
+            f"record:{record_id}",
+            [
+                "repository pseudonym is not a keyed pseudonym; occurrence "
+                "scope is record-local"
+            ],
+        )
     return (
         f"record:{record_id}",
         ["repository pseudonym unavailable; occurrence scope is record-local"],
     )
+
+
+def _pseudonym(value: Any) -> str | None:
+    """``value`` when it is a keyed repository pseudonym, else None."""
+    text = _text(value)
+    if text is not None and REPOSITORY_PSEUDONYM.fullmatch(text):
+        return text
+    return None
 
 
 def _observation(
@@ -202,7 +223,7 @@ def _finding_bundle_observations(
                 occurrence_scope=scope,
                 recurrence_fingerprint=fingerprint,
                 canonical_rule_id=canonical_rule_id,
-                repository_identity=_text(payload.get("repository_pseudonym")),
+                repository_identity=_pseudonym(payload.get("repository_pseudonym")),
                 component=component,
             )
         )
@@ -281,7 +302,7 @@ def _resolver_feedback_observations(
                 producer_contract=RESOLVER_CONTRACT,
                 occurrence_scope=scope,
                 recurrence_fingerprint=fingerprint,
-                repository_identity=_text(payload.get("repository_pseudonym")),
+                repository_identity=_pseudonym(payload.get("repository_pseudonym")),
                 remediation_class=remediation_class,
                 validation_outcome=validation_outcome,
             )
@@ -326,7 +347,9 @@ def _historical_resolution_observations(
     limitations: list[str] = []
 
     # Already a pseudonym from `HistoricalEventProjector`; not re-derived.
-    scope = _text(payload.get("repository_identity"))
+    # The consumer schema already pins the pattern; checking again here keeps
+    # the projector, not an upstream validator, the guarantee.
+    scope = _pseudonym(payload.get("repository_identity"))
     if scope is None:
         # Same record-local form `_scope` uses, spelled here rather than
         # imported from `analytics`: ingestion must not depend on a later phase.
