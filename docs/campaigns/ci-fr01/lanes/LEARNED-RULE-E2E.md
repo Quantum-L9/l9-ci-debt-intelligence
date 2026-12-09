@@ -39,11 +39,11 @@ Fingerprint-only candidates are `not_executable` and never packed (D22,
 | # | Hop | Command / workflow | Inputs | Credential / environment | Present & configured | Owner |
 |---|---|---|---|---|---|---|
 | 1 | Resolver feedback ingest | `l9-intelligence ingest-resolver-feedback` (`cli.py:160`); live path `serve-feedback-ingress` (`cli.py:192`) | `l9.intelligence-feedback-event/v1` | ingress bearer `L9_INTELLIGENCE_INGRESS_TOKEN` | present; production corpus on C1 `/srv/l9-intelligence/corpus` | C1 service `l9-intelligence-ingress` |
-| 2 | Snapshot | `build-snapshot`, `verify-snapshot` (`cli.py:240`, `:255`) | append-only store | none | present | operator on C1 |
-| 3 | Analytics | `build-analytics`, `verify-analytics` (`cli.py:278`, `:292`) | verified snapshot | none | present | operator on C1 |
-| 4 | Compile (candidate state) | `compile-candidates`, `verify-compilation` (`cli.py:301`, `:312`) | verified analysis; `l9_ci` SDK (Python ≥ 3.12) and `semgrep` on PATH | none | present. Whether C1 has Semgrep on PATH is UNKNOWN | operator on C1 |
-| 5 | Stage compilation | `gh release create <tag> compilation.tar.gz --draft` | compilation directory as a tarball | operator GitHub auth | new operator step (draft release, no tag created until published) | operator workstation |
-| 6 | Assemble, sign, verify, publish (channel `experimental`) | `.github/workflows/publish-defense-pack.yml` (`workflow_dispatch`): download staged asset → `verify-compilation` → `assemble-defense-pack` → `sign-defense-pack` → `verify-defense-pack` → `gh release create defense-v<version>` | `compilation_release_tag`, `pack_version`, `taxonomy_version`, `channel` | environment `defense-experimental` holding `L9_DEFENSE_PACK_PRIVATE_KEY_B64`; `contents: write` | never run, 0 releases. Environment and secret names are UNKNOWN: this session's proxy refuses `GET /environments` and `.../secrets` (HTTP 403) | operator dispatch, after a CTO ANSWER |
+| 2 | Snapshot (the only hop on C1) | `build-snapshot`, `verify-snapshot` (`cli.py:240`, `:255`), run by the deployed install: `uv run --frozen --no-sync --directory /opt/l9-ci-debt-intelligence` | append-only store `/srv/l9-intelligence/corpus` | none | present; needs only the core dependencies (duckdb and pyarrow are core in `pyproject.toml`) | operator on C1 |
+| 3 | Stage snapshot | `gh release create snapshot-<snapshot_id12> snapshot.tar.gz --draft` | snapshot directory as a tarball | operator GitHub auth | operator step (a draft release creates no tag until published) | operator workstation |
+| 4 | Analytics | `build-analytics`, `verify-analytics` (`cli.py:278`, `:292`) in `publish-defense-pack.yml` | verified snapshot | none | in the workflow | Actions |
+| 5 | Compile (candidate state) | `compile-candidates`, `verify-compilation` (`cli.py:301`, `:312`) in the workflow; stops if `promotion_eligible_count` is 0 | verified analysis; `l9_ci` SDK (`.[dev]`, Python 3.12) and Semgrep 1.188.0 isolated with pipx | none | in the workflow | Actions |
+| 6 | Assemble, sign, verify, release (channel `experimental`) | `.github/workflows/publish-defense-pack.yml` (`workflow_dispatch`) → `gh release create defense-v<version> --target $GITHUB_SHA`; evidence uploaded as artifact `defense-pack-evidence-<run_id>` | `snapshot_release_tag`, `pack_version`, `taxonomy_version`, `channel` | environment `defense-experimental` holding `L9_DEFENSE_PACK_PRIVATE_KEY_B64` (CTO ANSWER 2026-12-09: present; not at repo or org level; no shadow or stable environment); `contents: write` | never run, 0 releases | operator dispatch, after a CTO ANSWER |
 | 7 | SDK consumption | `l9_ci.evaluation.evaluate_source`, invoked by the LSP for each `semgrep_reference` row (`l9-ci-debt-lsp` `src/l9_debt_lsp/analysis/pack_references.py`) | packaged SDK ruleset | none | present. The SDK has no pack loader of its own; the LSP resolves the reference and the SDK executes it | developer host |
 | 8 | LSP diagnostic | installed wheel: `python -m l9_debt_lsp.cli install-pack / activate-pack / verify-installed-pack`, then stdio `initialize` / `initialized` / `textDocument/didOpen` | released manifest and archive; a trusted-key registry entry (see "LSP trust registry") | trust registry | present | developer / editor |
 
@@ -64,11 +64,31 @@ and `tests/witness/test_editor_prevention_witness.py`. Each hop calls the
 | 4 | compilation `compile_d879b7a9…` `valid`. Six candidates; `semgrep_reference L9-PYTHON-BROAD-EXCEPT` scored 4.25 with compiler state `promotion_eligible` and three held-out fixtures passed | `5a3f7385…` |
 | 5 | compilation tarred as the operator would stage it; the workflow's unsafe-path check passed, and its extract plus `verify-compilation` returned the same `deterministic_output_hash` | tarball `9b9f0da6…` |
 | 6 (local, no release) | pack `pack_6b484ee3…` v`0.1.0-exp.1`, `rule_count 1`, signed Ed25519 channel `experimental`, `verify-defense-pack` `valid` | archive `eeec3820…` |
+| 2 (core-only install) | a venv with only the core dependencies (no `dev` extra; `import l9_ci` fails) built and verified the same snapshot `cs_29ffde75…` | — |
+| 4–6 (workflow rehearsal) | the workflow's own step scripts, from "Validate signing secret" to "Verify signed pack", ran against a staged `snapshot.tar.gz` (stubbed `gh`, ephemeral key, local Semgrep 1.186.0, release step not run). Every step rc=0: `promotion_eligible_count 1`, pack `pack_04343aaf…` v`0.1.0-exp.2`, `rule_count 1`, `verify-defense-pack` `valid` | archive `ca7e8152…` |
 | 8 | wheel installed outside the checkout. The CLI installed, activated and verified the pack. `didOpen` of a bare `except:` published `L9-PYTHON-BROAD-EXCEPT` (`provider_rule_id l9.baseline.python.broad-except`), with `rule_pack_id pack_6b484ee3…`, `rule_pack_version 0.1.0-exp.1`, `corpus_snapshot cs_29ffde75…` and `limitations []` | — |
 
 A compiler state of `promotion_eligible` is not a promotion
 (L9-PROMOTION-001). A locally signed pack is not a publication. Nothing was
 promoted, activated as blocking, published, or dispatched.
+
+## What a staged snapshot can contain
+
+Checked before moving C1 to snapshot-only (AGENTS.md INTEL-P5).
+- A snapshot row (`snapshots/parquet.py:19-60`) carries:
+  - record provenance: ids, hashes, `producer_id`, `event_class`, the
+    `redaction_status` and `limitations_json`;
+  - the learning columns (`contracts/learning_columns.py:30-41`).
+- It has no payload body (`payload_content_hash` only), no source content and
+  no absolute paths. The snapshot identity excludes paths and machine
+  identity (`.l9/snapshot-contract.yaml`).
+- `component` is a keyed `path_` token (`ingestion/learning.py`).
+- `limitations_json` is producer text that passed ingestion redaction:
+  secrets, absolute paths and 40-hex git ids are refused
+  (`ingestion/redaction.py`). That is a floor, not a proof.
+- One defect was found: a raw repository identity could reach
+  `occurrence_scope` (D3). D3 is fixed in PR #146, and `build-snapshot` now
+  fails closed on any stored row that is not pseudonymous.
 
 ## What a staged compilation can contain
 
@@ -187,6 +207,33 @@ A non-zero `non_pseudonymous` count means `build-snapshot` on that store now
 fails closed. Those rows then need a correction decision (append-only), not an
 edit.
 
+### D4 — fixed: the release step could never create a release
+
+`gh release create … --verify-tag` aborts when the tag does not already
+exist in the remote (gh manual), and nothing creates `defense-v<version>`
+first. The step now passes `--target "${GITHUB_SHA}"`, which creates the tag
+at the revision that built the pack.
+
+### D5 — changed: C1 computes only the snapshot (CTO DIRECTIVE)
+
+`compilation_release_tag` is replaced by `snapshot_release_tag`. The job
+verifies the snapshot, then builds and verifies analytics, compiles and
+verifies, and stops when `promotion_eligible_count` is 0. Assembly, signing,
+verification and release are unchanged. The compile and verify reports are
+uploaded as run evidence even on failure. Semgrep 1.188.0 (l9-ci-core's lock)
+is installed with pipx. It is required because `compile-candidates` executes
+each reference through `l9_ci.evaluation.evaluate_source`
+(`compilation/regression.py` `default_evaluator`), and that runs `semgrep`
+from PATH. 1.188.0 lies inside the SDK's supported range, `>=1.100.0,<2.0.0`
+(`l9_ci/providers/semgrep/versioning.py:30-31`).
+
+Test: `tests/publication/test_publish_workflow_inputs.py` fails 7 of 9 on
+`5243362`. The rework's precondition, #146's fail-closed scope check, merged
+as `2435d92`. This change first went up as #147, stacked on #146. It was
+republished as one commit from `main`, because an earlier #147 commit printed
+the public trust `key_id` literally and secret scanners report that pattern
+(see runbook step 5).
+
 ### N1 — note: experimental rollback
 
 `.l9/publication-contract.yaml` `channels.rules.experimental.rollback_required:
@@ -200,59 +247,60 @@ Owner: operator.
 
 ## Operator runbook
 
-### 1. On C1, as `l9intel`: snapshot → analytics → compile → verify
+### 0. Preconditions on C1
+
+- The deployed checkout `/opt/l9-ci-debt-intelligence` contains #146 (the
+  fail-closed scope check):
+  `git -C /opt/l9-ci-debt-intelligence merge-base --is-ancestor 2435d92 HEAD`.
+  Until it does, run D3's read-only count first and continue only on
+  `non_pseudonymous: 0`.
+- `--no-sync` runs the checkout's existing `.venv` exactly as installed and
+  never resolves or installs. The deploy mechanism (`uv sync --frozen`, no
+  extras, per the CTO DIRECTIVE) installs the core dependencies, and those are
+  all `build-snapshot` and `verify-snapshot` need. Verified locally with a
+  core-only venv; the C1 deploy runbook itself is not in a repository this
+  lane can read (UNKNOWN). Nothing new is installed on the box.
+
+### 1. On C1, as `l9intel`: snapshot and verify, then tar
 
 ```bash
 OUT=/srv/l9-intelligence/work/learned-rule-e2e-$(date -u +%Y%m%dT%H%M%SZ)
 sudo -u l9intel mkdir -p "$OUT"
-L="sudo -u l9intel uv run --directory /opt/l9-ci-debt-intelligence l9-intelligence"
-$L verify-store --storage-root /srv/l9-intelligence/corpus --output "$OUT/store.json"
-$L build-snapshot --storage-root /srv/l9-intelligence/corpus \
+sudo -u l9intel uv run --frozen --no-sync --directory /opt/l9-ci-debt-intelligence \
+  l9-intelligence build-snapshot --storage-root /srv/l9-intelligence/corpus \
   --snapshots-root "$OUT/snapshots" --output "$OUT/snapshot.json"
 SNAP=$(jq -r .snapshot_path "$OUT/snapshot.json")
-$L verify-snapshot "$SNAP" --output "$OUT/snapshot-verify.json"
-$L build-analytics "$SNAP" --analytics-root "$OUT/analysis" --output "$OUT/analysis.json"
-AN=$(jq -r .analysis_path "$OUT/analysis.json")
-$L verify-analytics "$AN" --output "$OUT/analysis-verify.json"
-$L compile-candidates "$AN" --compilation-root "$OUT/compilation" --output "$OUT/compile.json"
-COMP=$(jq -r .compilation_path "$OUT/compile.json")
-$L verify-compilation "$COMP" --output "$OUT/compile-verify.json"
-jq '{candidate_count, compiled_candidate_count, promotion_eligible_count}' "$OUT/compile.json"
-sudo -u l9intel tar -czf "$OUT/compilation.tar.gz" -C "$(dirname "$COMP")" "$(basename "$COMP")"
-sha256sum "$OUT/compilation.tar.gz"
+sudo -u l9intel uv run --frozen --no-sync --directory /opt/l9-ci-debt-intelligence \
+  l9-intelligence verify-snapshot "$SNAP" --output "$OUT/snapshot-verify.json"
+sudo -u l9intel tar -czf "$OUT/snapshot.tar.gz" -C "$(dirname "$SNAP")" "$(basename "$SNAP")"
+sha256sum "$OUT/snapshot.tar.gz"; basename "$SNAP"
 ```
-
-Preconditions:
-- `compile-candidates` needs the `l9-ci` SDK (the `dev` extra, Python ≥ 3.12)
-  and `semgrep` on PATH for `semgrep_reference` candidates.
-- Stop if `promotion_eligible_count` is 0. Assembly packs only
-  promotion-eligible candidates, so the pack would be empty.
 
 ### 2. From the operator workstation: stage a draft release
 
 ```bash
-scp c1:"$OUT/compilation.tar.gz" ./compilation.tar.gz
-sha256sum compilation.tar.gz   # must equal the C1 digest
-gh release create compilation-<compile_id_prefix12> compilation.tar.gz \
+scp c1:"$OUT/snapshot.tar.gz" ./snapshot.tar.gz
+sha256sum snapshot.tar.gz   # must equal the C1 digest
+gh release create snapshot-<snapshot_id12> snapshot.tar.gz \
   --repo Quantum-L9/l9-ci-debt-intelligence --draft \
-  --title "Staged compilation <compile_id>" \
+  --title "Staged snapshot <snapshot_id>" \
   --notes "Verified on C1; staging input for publish-defense-pack (not a pack)."
 ```
 
+`<snapshot_id12>` is the first 12 hex characters after `cs_`.
+
 ### 3. Signing key (operator only; never in chat or the repository)
 
-1. Run `l9-intelligence generate-publication-key --private-key private.pem
-   --public-key public.pem`.
-2. Store `base64 -w0 private.pem` in Infisical, and as secret
-   `L9_DEFENSE_PACK_PRIVATE_KEY_B64` in GitHub environment
-   `defense-experimental`.
-3. Hand over the public key only.
+Done (CTO ANSWER 2026-12-09). The private key is in Infisical and in the
+`L9_DEFENSE_PACK_PRIVATE_KEY_B64` secret of environment
+`defense-experimental`, generated with `l9-intelligence
+generate-publication-key`. Only the public key below leaves the operator.
 
 ### 4. Dispatch (after a CTO ANSWER)
 
 ```bash
 gh workflow run publish-defense-pack.yml -R Quantum-L9/l9-ci-debt-intelligence \
-  -f compilation_release_tag=compilation-<compile_id_prefix12> \
+  -f snapshot_release_tag=snapshot-<snapshot_id12> \
   -f pack_version=0.1.0-exp.1 -f taxonomy_version=1.0.0 -f channel=experimental
 ```
 
@@ -269,23 +317,35 @@ order:
    Support/L9/debt-lsp` on macOS, `%LOCALAPPDATA%/L9/debt-lsp` on Windows
    (`paths.py:9-24`).
 
-The LSP CLI has no command that adds a key, so the operator writes the
+The LSP CLI has no command that adds a key, so the operator writes this
 document. Its shape is the one the LSP's own witness uses
-(`tests/analysis/test_semgrep_reference.py:227`):
+(`tests/analysis/test_semgrep_reference.py:227`), filled in with the
+experimental-channel public key from the CTO ANSWER of 2026-12-09:
 
 ```json
 {"schema_version": "l9.trusted-key-registry/v1",
- "keys": [{"key_id": "<public_key_id(public_key)>", "algorithm": "Ed25519",
-           "public_key": "<base64 of the raw 32-byte Ed25519 key>",
+ "keys": [{"key_id": "<KEY_ID>",
+           "algorithm": "Ed25519",
+           "public_key": "I3YE/BbffjpPg7escIgcue4CeRseMFmLjtl9J5wCxGI=",
            "enabled": true, "usages": ["defense-pack-verification"],
-           "issuer": "<operator>", "limitations": []}]}
+           "issuer": "Quantum-L9/l9-ci-debt-intelligence", "limitations": []}]}
 ```
 
-- `public_key` equals the `public_key` field of the released
-  `publication-manifest.json`.
-- `key_id` is `l9_debt_lsp.packs.trust.public_key_id(public_key)`
-  (`trust.py:22`), which Intelligence mirrors in
-  `publication/crypto.py:34`.
+- `<KEY_ID>` is `l9_debt_lsp.packs.trust.public_key_id(public_key)`
+  (`trust.py:22`), which Intelligence mirrors in `publication/crypto.py:34`.
+  Compute it rather than copy it: a literal `key_` followed by 64 hex
+  characters is reported by secret scanners as an API key, although this one
+  is public. For this key it begins `key_63078041`, matching the CTO's
+  independent derivation.
+
+  ```bash
+  python -c "from l9_debt_intelligence.publication.crypto import public_key_id; \
+  print(public_key_id('I3YE/BbffjpPg7escIgcue4CeRseMFmLjtl9J5wCxGI='))"
+  ```
+- The released `publication-manifest.json` carries the same `public_key`.
+  The LSP refuses an embedded key that differs from the trusted one.
+- This key is scoped to the experimental channel. No private key appears
+  here or anywhere in the repository.
 
 Then run `install-pack --manifest publication-manifest.json --archive
 <archive>`, `activate-pack`, and `verify-installed-pack`, and open a document
