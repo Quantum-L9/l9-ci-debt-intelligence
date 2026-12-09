@@ -16,12 +16,17 @@ from l9_debt_intelligence.contracts.canonical import canonical_json
 
 from .errors import SnapshotCollisionError, SnapshotError
 from .hashing import (
+    deterministic_view,
     namespaced_document_hash,
     sha256_bytes,
     sha256_file,
 )
 from .models import SnapshotBuildResult
-from .parquet import partition_row_count, write_partition
+from .parquet import (
+    partition_content_hash,
+    partition_row_count,
+    write_partition,
+)
 from .planner import plan_partitions
 from .source import load_verified_records
 
@@ -118,7 +123,13 @@ def build_snapshot(
                     # the two would make the manifest lie about the corpus the
                     # moment a record described more than one observation.
                     "observation_count": partition_rows,
+                    # Integrity of these exact bytes. Writer-dependent (the
+                    # Parquet footer names the writing library), so it is
+                    # excluded from the deterministic output hash below.
                     "sha256": sha256_file(partition_path),
+                    # Logical content; this is what the deterministic output
+                    # hash binds.
+                    "content_sha256": partition_content_hash(partition_path),
                 }
             )
         deterministic_document = {
@@ -132,7 +143,9 @@ def build_snapshot(
             "partitions": partition_entries,
             "limitations": [],
         }
-        deterministic_output_hash = sha256_bytes(canonical_json(deterministic_document))
+        deterministic_output_hash = sha256_bytes(
+            canonical_json(deterministic_view(deterministic_document))
+        )
         manifest = {
             "schema_version": "l9.corpus-snapshot/v1",
             **deterministic_document,
