@@ -238,11 +238,11 @@ class MechanismIngestionTests(unittest.TestCase):
         record = self.root / "records" / f"{result.record_id}.json"
         observations = self.root / "observations" / f"{result.record_id}.json"
         self.assertEqual(
-            (FIXTURES / "base-31a8da7.record.json").read_bytes(),
+            (FIXTURES / "base-31a8da7.record.golden").read_bytes(),
             record.read_bytes(),
         )
         self.assertEqual(
-            (FIXTURES / "base-31a8da7.observations.json").read_bytes(),
+            (FIXTURES / "base-31a8da7.observations.golden").read_bytes(),
             observations.read_bytes(),
         )
 
