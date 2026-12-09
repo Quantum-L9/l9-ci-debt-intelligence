@@ -1,3 +1,7 @@
+## Problem
+
+<!-- What this release delivers and why it ships now (at least one full sentence). -->
+
 ## Release
 
 Version: `vX.Y.Z` (previous: `vX.Y.Z`)
@@ -23,8 +27,7 @@ Rollback tag: `vX.Y.Z`
 ## Evidence
 
 ```
-$ pytest -q
-$ ruff check . && pyright
+$ ruff check . && ruff format --check . && mypy && pytest -q
 ```
 
 CI run:
