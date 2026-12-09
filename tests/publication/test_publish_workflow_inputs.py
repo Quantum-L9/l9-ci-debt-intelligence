@@ -1,18 +1,19 @@
-"""The publish workflow must be able to reach the compilation it publishes.
+"""The publish workflow must be able to reach its input and finish a release.
 
-``publish-defense-pack.yml`` is ``workflow_dispatch``-only. It downloaded the
-verified compilation with ``actions/download-artifact@v4`` keyed by ``name``
-alone, and v4 then reads only the *current* run's artifacts ("By default, the
-permissions are scoped so they can only download Artifacts within the current
-workflow run" -- actions/download-artifact v4 README). A dispatched publish
-run uploads nothing, and the compilation is built on the corpus host, which no
-Actions run can reach, so no run uploads it either: the first hop of the first
-publication failed before anything was signed.
+``publish-defense-pack.yml`` is ``workflow_dispatch``-only, so no pull request
+ever runs it; these tests are the only check on its structure.
 
-The compilation is staged instead as the ``compilation.tar.gz`` asset of a
-draft release on this repository, named by a dispatch input. These tests pin
-that transport, the integrity gate after it, and the repository's SHA-pinning
-rule for every action the workflow uses.
+* Input. The corpus lives on the C1 ingress host, which no Actions run can
+  reach. The operator builds and verifies a snapshot there with the deployed
+  install and stages it as the ``snapshot.tar.gz`` asset of a draft release.
+  Everything after the snapshot -- analytics, compilation and publication --
+  runs in the job, so the corpus host computes nothing beyond its own
+  snapshot. The earlier ``compilation_release_tag`` asked the operator to run
+  the compiler on C1, and the ``compilation_artifact`` before it read a
+  current-run artifact that could never exist.
+* Release. ``gh release create --verify-tag`` aborts when the tag does not
+  already exist, and nothing creates ``defense-v<version>`` beforehand, so
+  the last step could never succeed.
 """
 
 from __future__ import annotations
@@ -27,6 +28,19 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO / ".github/workflows/publish-defense-pack.yml"
 FULL_SHA = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+#: The order the job must run the lifecycle in, by step name.
+LIFECYCLE = (
+    "Install Semgrep (isolated)",
+    "Download staged snapshot",
+    "Locate and verify snapshot",
+    "Build and verify analytics",
+    "Compile and verify candidates",
+    "Assemble defense pack",
+    "Sign defense pack",
+    "Verify signed pack",
+    "Create immutable GitHub Release",
+)
 
 
 def _workflow() -> dict[Any, Any]:
@@ -46,14 +60,13 @@ def _step(name: str) -> dict[str, Any]:
     return step
 
 
-class PublishWorkflowCompilationTransportTests(unittest.TestCase):
-    def test_dispatch_names_the_staging_release(self) -> None:
+class PublishWorkflowSnapshotTransportTests(unittest.TestCase):
+    def test_dispatch_names_the_staged_snapshot_only(self) -> None:
         # PyYAML reads the bare `on:` key as boolean True.
         inputs = _workflow()[True]["workflow_dispatch"]["inputs"]
-        self.assertTrue(inputs["compilation_release_tag"]["required"])
-        # The artifact input could never be satisfied; it is replaced, not kept
-        # beside the new transport.
-        self.assertNotIn("compilation_artifact", inputs)
+        self.assertTrue(inputs["snapshot_release_tag"]["required"])
+        for retired in ("compilation_release_tag", "compilation_artifact"):
+            self.assertNotIn(retired, inputs)
 
     def test_no_step_reads_a_current_run_artifact(self) -> None:
         for step in _steps():
@@ -62,29 +75,60 @@ class PublishWorkflowCompilationTransportTests(unittest.TestCase):
                 step,
             )
 
-    def test_the_staged_asset_is_downloaded_from_this_repository(self) -> None:
-        step = _step("Download staged compilation")
+    def test_the_staged_asset_is_downloaded_and_extracted_safely(self) -> None:
+        step = _step("Download staged snapshot")
         script = step["run"]
         self.assertIn('gh release download "${STAGING_TAG}"', script)
         self.assertIn('--repo "${GITHUB_REPOSITORY}"', script)
-        self.assertIn("--pattern compilation.tar.gz", script)
+        self.assertIn("--pattern snapshot.tar.gz", script)
+        self.assertIn("unsafe member path", script)
+        self.assertIn("--no-same-owner", script)
         # The input reaches the shell through env, never inline interpolation.
         self.assertEqual(
-            step["env"]["STAGING_TAG"], "${{ inputs.compilation_release_tag }}"
+            step["env"]["STAGING_TAG"], "${{ inputs.snapshot_release_tag }}"
         )
-        self.assertEqual(step["env"]["GH_TOKEN"], "${{ github.token }}")
 
-    def test_verify_compilation_gates_the_download_before_assembly(self) -> None:
+    def test_the_job_runs_every_phase_after_the_snapshot_in_order(self) -> None:
         names = [step.get("name") for step in _steps()]
-        download = names.index("Download staged compilation")
-        verify = names.index("Locate and verify compilation")
-        assemble = names.index("Assemble defense pack")
-        self.assertLess(download, verify)
-        self.assertLess(verify, assemble)
-        self.assertIn(
-            "l9-intelligence verify-compilation",
-            _step("Locate and verify compilation")["run"],
+        positions = [names.index(name) for name in LIFECYCLE]
+        self.assertEqual(positions, sorted(positions))
+        commands = {
+            "Locate and verify snapshot": ("l9-intelligence verify-snapshot",),
+            "Build and verify analytics": (
+                "l9-intelligence build-analytics",
+                "l9-intelligence verify-analytics",
+            ),
+            "Compile and verify candidates": (
+                "l9-intelligence compile-candidates",
+                "l9-intelligence verify-compilation",
+            ),
+        }
+        for name, expected in commands.items():
+            script = _step(name)["run"]
+            for command in expected:
+                with self.subTest(step=name, command=command):
+                    self.assertIn(command, script)
+
+    def test_an_empty_compilation_stops_before_signing(self) -> None:
+        script = _step("Compile and verify candidates")["run"]
+        self.assertIn("promotion_eligible_count", script)
+        self.assertIn('if [[ "${eligible}" -eq 0 ]]', script)
+
+    def test_semgrep_is_pinned_and_isolated(self) -> None:
+        self.assertEqual(
+            "pipx install semgrep==1.188.0",
+            _step("Install Semgrep (isolated)")["run"].strip(),
         )
+
+    def test_the_release_creates_its_tag_at_the_built_revision(self) -> None:
+        script = _step("Create immutable GitHub Release")["run"]
+        self.assertNotIn("--verify-tag", script)
+        self.assertIn('--target "${GITHUB_SHA}"', script)
+
+    def test_pipeline_evidence_is_uploaded_even_on_failure(self) -> None:
+        step = _step("Upload pipeline evidence")
+        self.assertEqual("always()", step["if"])
+        self.assertIn("evidence/", step["with"]["path"])
 
     def test_every_action_is_pinned_to_a_full_commit_sha(self) -> None:
         for step in _steps():
