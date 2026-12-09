@@ -321,15 +321,24 @@ experimental-channel public key from the CTO ANSWER of 2026-12-09:
 
 ```json
 {"schema_version": "l9.trusted-key-registry/v1",
- "keys": [{"key_id": "key_630780413d6361ae76c093361b690fc2720b98b55edef1735c88a2ab51a2d040",
+ "keys": [{"key_id": "<KEY_ID>",
            "algorithm": "Ed25519",
            "public_key": "I3YE/BbffjpPg7escIgcue4CeRseMFmLjtl9J5wCxGI=",
            "enabled": true, "usages": ["defense-pack-verification"],
            "issuer": "Quantum-L9/l9-ci-debt-intelligence", "limitations": []}]}
 ```
 
-- `key_id` is `l9_debt_lsp.packs.trust.public_key_id(public_key)`
+- `<KEY_ID>` is `l9_debt_lsp.packs.trust.public_key_id(public_key)`
   (`trust.py:22`), which Intelligence mirrors in `publication/crypto.py:34`.
+  Compute it rather than copy it: a literal `key_` followed by 64 hex
+  characters is reported by secret scanners as an API key, although this one
+  is public. For this key it begins `key_63078041`, matching the CTO's
+  independent derivation.
+
+  ```bash
+  python -c "from l9_debt_intelligence.publication.crypto import public_key_id; \
+  print(public_key_id('I3YE/BbffjpPg7escIgcue4CeRseMFmLjtl9J5wCxGI='))"
+  ```
 - The released `publication-manifest.json` carries the same `public_key`.
   The LSP refuses an embedded key that differs from the trusted one.
 - This key is scoped to the experimental channel. No private key appears
