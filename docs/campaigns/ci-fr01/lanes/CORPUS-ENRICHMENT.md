@@ -214,7 +214,7 @@ scp bundles.tar.gz c1:/srv/l9-intelligence/work/
 ```bash
 W=/srv/l9-intelligence/work/corpus-enrichment-$(date -u +%Y%m%dT%H%M%SZ)
 sudo -u l9intel mkdir -p "$W" && sudo -u l9intel tar -xzf /srv/l9-intelligence/work/bundles.tar.gz -C "$W"
-L="sudo -u l9intel --preserve-env=L9_INTELLIGENCE_PSEUDONYM_KEY,L9_INTELLIGENCE_PATH_KEY uv run --directory /opt/l9-ci-debt-intelligence l9-intelligence"
+L="sudo -u l9intel --preserve-env=L9_INTELLIGENCE_PSEUDONYM_KEY --preserve-env=L9_INTELLIGENCE_PATH_KEY uv run --directory /opt/l9-ci-debt-intelligence l9-intelligence"
 $L verify-store --storage-root /srv/l9-intelligence/corpus --output "$W/store-before.json"
 sudo systemctl stop l9-intelligence-ingress
 systemctl is-active l9-intelligence-ingress && exit 1     # must print inactive
@@ -236,7 +236,7 @@ recorded as a limitation, not coerced).
 
 ```bash
 sudo systemctl stop l9-intelligence-ingress
-H="sudo -u l9intel --preserve-env=GITHUB_TOKEN,L9_INTELLIGENCE_PSEUDONYM_KEY uv run --directory /opt/l9-ci-debt-intelligence python -m l9_debt_intelligence.historical"
+H="sudo -u l9intel --preserve-env=L9_INTELLIGENCE_PSEUDONYM_KEY --preserve-env=GITHUB_TOKEN uv run --directory /opt/l9-ci-debt-intelligence python -m l9_debt_intelligence.historical"
 for pr in $(cat CORPUS-ENRICHMENT.prs-l9-ci-debt-intelligence.txt); do
   $H Quantum-L9/l9-ci-debt-intelligence "$pr" --storage-root /srv/l9-intelligence/corpus \
      --state-root /srv/l9-intelligence/historical-state > "$W/hist-intel-$pr.json"; echo "$pr rc=$?"
