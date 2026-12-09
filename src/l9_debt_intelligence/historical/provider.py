@@ -257,6 +257,26 @@ class GitHubHistoricalProvider:
             )
         )
 
+    def commit_parents(self, *, repository: str, revision: str) -> tuple[str, ...]:
+        """The parents of one commit, in order; the first is the base side."""
+        owner, name = self._repository_parts(repository)
+        path = (
+            f"/repos/{parse.quote(owner)}/{parse.quote(name)}"
+            f"/commits/{parse.quote(revision)}"
+        )
+        commit = self._get_object(path)
+        parents = commit.get("parents")
+        if not isinstance(parents, list):
+            raise ProviderError(f"GitHub returned no parents at {path}")
+        shas = tuple(
+            str(item["sha"])
+            for item in parents
+            if isinstance(item, dict) and isinstance(item.get("sha"), str)
+        )
+        if len(shas) != len(parents):
+            raise ProviderError(f"GitHub returned a malformed parent at {path}")
+        return shas
+
     def _obs(
         self,
         repository: str,
