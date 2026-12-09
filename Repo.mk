@@ -3,7 +3,7 @@
 # CI parity:
 #   setup     -> the install steps of l9-lint-test.yml
 #   validate  -> byte-compile and import the package
-#   check     -> ruff check and ruff format --check
+#   check     -> ruff check, ruff format --check, then mypy (blocking)
 #   test-fast -> the bounded pull-request selection
 #   test      -> the full pytest suite
 #
@@ -26,9 +26,11 @@ repo-validate: ## Byte-compile and import the package
 	@python -m compileall -q src
 	@python -c "import l9_debt_intelligence"
 
-repo-check: ## Ruff lint and format check
+repo-check: ## Ruff lint and format check, then blocking mypy over [tool.mypy] files
 	@ruff check .
 	@ruff format --check .
+	@python -m pip install --quiet -r requirements-ci.txt
+	@python -m mypy
 
 repo-test-fast: ## Bounded pull-request selection
 	pytest tests/contracts tests/ingestion tests/snapshots -q
