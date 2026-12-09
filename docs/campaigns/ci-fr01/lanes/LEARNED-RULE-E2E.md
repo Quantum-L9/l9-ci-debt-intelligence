@@ -123,15 +123,69 @@ interpreter varies, and the `dev` extra's `l9-ci` pin needs ≥ 3.12.
 Test: `tests/publication/test_publish_workflow_inputs.py`. All five cases fail
 against the `0a0a740` workflow and pass against this one.
 
-### Q2 — CTO-QUESTION: resolver feedback cannot attach to a rule
+### Q2 — decided: resolver feedback does not attach to a rule (out of scope)
 
 `_resolver_feedback_observations` keys recurrence on `failure.fingerprint`
-in the failure namespace (`ingestion/learning.py:236-246`). The resolver
-event carries no `canonical_rule_id`. Its evidence forms a fingerprint-only
-`ast_grep` candidate that is never packed (D22), and never joins the
-`L9-PYTHON-BROAD-EXCEPT` group. The packed rule's evidence is the SDK finding
-and the historical repair events. Making resolver evidence count toward a rule
-needs a resolver→rule identity, which is a producer schema/contract change.
+in the failure namespace (`ingestion/learning.py`). The resolver event carries
+no `canonical_rule_id`. Its evidence forms a fingerprint-only `ast_grep`
+candidate that is never packed (D22), and never joins the
+`L9-PYTHON-BROAD-EXCEPT` group.
+
+CTO ANSWER (2026-12-09): a resolver→rule identity is a producer
+schema/contract change, which is a new feature and out of scope today. The
+learned rule's evidence is the ingested SDK findings plus the historical
+repair events in the corpus, and that satisfies "one real learned rule".
+N1 below also stays as is, by the same answer.
+
+### D3 — fixed: a raw repository identity could reach a snapshot
+
+LSP telemetry has no projector, so it falls to `_generic_observations`. Its
+consumer schema admits additional properties
+(`schemas/intelligence/consumers/lsp-telemetry.schema.json:113`). `_scope`
+copied any `payload.repository_pseudonym` string into `occurrence_scope`, and
+redaction does not recognise an `owner/name`. A telemetry event carrying
+`repository_pseudonym: "Acme-Corp/private-repo"` was accepted, and that value
+became a snapshot `occurrence_scope`.
+
+Learning observations are projected and persisted at ingest time
+(`ingestion/service.py` `_project_learning` → `store.write_observations`), not
+at `build-snapshot`. The snapshot re-reads them through
+`contracts/learning_columns.py` `coerce_row` (`snapshots/source.py`
+`_load_rows`).
+
+Fix, in three places:
+- the projectors (`_scope`, the SDK, resolver and historical
+  `repository_identity` assignments) accept only `^repository_[0-9a-f]{64}$`,
+  and otherwise fall back to the record-local scope with a limitation that
+  does not repeat the value;
+- `coerce_row` refuses any `occurrence_scope` or `repository_identity` that
+  is neither a pseudonym nor `record:cr_<64 hex>`, so `build-snapshot` over a
+  store holding an older raw row fails closed;
+- `learning-observation.schema.json` pins both columns to those two forms.
+
+Test: `tests/ingestion/test_scope_identity.py` (7 of 11 fail on `5243362`).
+Follow-up, not changed here: the LSP telemetry consumer schema's
+`additionalProperties: true` is owned by the LSP contract.
+
+Read-only check of the C1 corpus for rows written before this fix. It prints
+counts only, never values:
+
+```bash
+sudo -u l9intel uv run --frozen --no-sync --directory /opt/l9-ci-debt-intelligence \
+  python -c 'import json,pathlib,re
+ok=re.compile(r"(repository_[0-9a-f]{64}|record:cr_[0-9a-f]{64})")
+bad=total=0
+for p in pathlib.Path("/srv/l9-intelligence/corpus/observations").glob("cr_*.json"):
+    for r in json.loads(p.read_text()):
+        total+=1
+        s=r.get("occurrence_scope"); i=r.get("repository_identity")
+        bad+=not (isinstance(s,str) and ok.fullmatch(s)) or (i is not None and not (isinstance(i,str) and ok.fullmatch(i)))
+print({"observations":total,"non_pseudonymous":bad})'
+```
+
+A non-zero `non_pseudonymous` count means `build-snapshot` on that store now
+fails closed. Those rows then need a correction decision (append-only), not an
+edit.
 
 ### N1 — note: experimental rollback
 
