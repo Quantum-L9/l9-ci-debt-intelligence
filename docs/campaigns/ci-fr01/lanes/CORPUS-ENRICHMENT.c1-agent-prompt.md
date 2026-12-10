@@ -366,7 +366,7 @@ gh release create snapshot-<id12> "$PREP/snapshot.tar.gz" \
 
 ```
 P3 deployed digests: match | mismatch (details)
-INPUTS_SHA=<...>  0f66a15f9d81f90e556d1689edb4160af062915de0db02376bf373f91a3b0441=<...>
+INPUTS_SHA=<...>  write.sh sha256 on C1=<...> (expected 0f66a15f9d81f90e556d1689edb4160af062915de0db02376bf373f91a3b0441)
 record_count before=56  BEFORE_LEDGER_SHA=<...>  BEFORE_BYTES=<...>
 W2 receipts: {"accepted":<n>,"duplicate":<n>}
 W3 per-PR receipts: <the nine jq lines>
