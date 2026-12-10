@@ -417,3 +417,67 @@ Rerun on all 9:
 
 The other canonical event (#825) is `outcome_unknown` and counts toward
 neither.
+
+## 6. C1 runbook for the 9-PR batch (operator, through a Cursor agent)
+
+The operator's agent runs
+[`CORPUS-ENRICHMENT.c1-agent-prompt.md`](CORPUS-ENRICHMENT.c1-agent-prompt.md)
+on their workstation and reaches C1 only through `ssh c1`. Helpers, each
+pinned by sha256 in the prompt:
+
+| File | Purpose |
+|---|---|
+| `CORPUS-ENRICHMENT.c1-prepare.sh` | workstation: fetch the 52 nightly bundles; regenerate the 18 PR-pair bundles |
+| `CORPUS-ENRICHMENT.c1-write.sh` | C1 write session, run once per approved `[write]` step |
+| `CORPUS-ENRICHMENT.c1-score.jq` | read-only score preview |
+| `CORPUS-ENRICHMENT.c1-content.jq` | install-independent bundle content digest |
+| `CORPUS-ENRICHMENT.pr-bundles.tsv` | the 18 pair bundles: revision, `generated_at`, content digest |
+
+**Evidence route: regenerate, never transfer.**
+- No artifact of this session's isolated corpus goes to C1, and the scratch key
+  stays here.
+- The workstation regenerates the PR-pair bundles with the admitted SDK
+  `7de738e9` at their recorded `generated_at`, then checks them against the
+  manifest.
+- C1 pseudonymises with the production keys, by reference: Infisical
+  `cursor-governance` `/` `L9_INTELLIGENCE_PSEUDONYM_KEY` and
+  `L9_INTELLIGENCE_PATH_KEY`. `L9_FEEDBACK_PSEUDONYM_KEY` is the Actions name
+  for the same value (`ops/secrets/infisical-cursor-governance.yaml:277-290`),
+  so the new records share repository identities with the 56 already there.
+
+**D3 (fixed here).** Two evidence base scans were `partial`: a Semgrep rule
+timed out on one file. Bundle attribution refused only `failed`. It now
+refuses anything but `complete` on either side. Tests:
+`test_incomplete_coverage_on_either_side_is_refused` and
+`test_a_bundle_without_coverage_is_refused`; both fail on `9574bb6`.
+- Both partial bases were rescanned `complete`, with the same rule counts
+  (63, 56). Neither PR's outcome changed: #1654 had no change and #1643 is
+  churn.
+- Raw bundle bytes embed the scanner's ruleset path, so the manifest pins
+  content, not bytes.
+
+**Dry runs** (core-only install of this branch with `uv sync --frozen`, as on
+C1; scratch key; no ingress):
+
+| Run | Result |
+|---|---|
+| `prepare.sh` | rc 0; 52 artifacts verified; 18 bundles regenerated under another install path, all content digests matching; inputs sha256 `740c7a14…` |
+| W2 | 52 `accepted`; store `valid`, 52 records |
+| W3 | rc `3 0 0 0 0 0 3 0 3`; per-PR receipts exactly as the prompt's table |
+| R1 | 87 records, `valid`; ledger prefix hash equals the before-hash |
+| R2 | snapshot `cs_a56c758f…` and analysis `ar_a93f5cc1…`, both `valid` |
+| W2 re-run (earlier run) | 52 `duplicate`, `record_count` unchanged |
+
+Score preview: `{"recurrence":5,"scope_breadth":5,"effort":0,"repair_success":5,"false_positive_safety":5,"total":4.25,"state":"promotion_eligible"}`.
+
+Workflow rehearsal on that staged snapshot (dev install, Semgrep 1.188.0):
+- `verify-snapshot` `valid`;
+- `compile-candidates`: `promotion_eligible_count` 1,
+  `L9-PYTHON-BROAD-EXCEPT` 4.25;
+- held-out evaluation 6/6 passed;
+- `verify-compilation` `valid`.
+
+On C1 the record count becomes 56 + the accepted count. The snapshot id
+differs from the dry run, because it covers the 56 production records.
+
+Nothing was run on C1. The publish workflow was not dispatched.
