@@ -35,7 +35,7 @@
     },
     "occurrence_scope": {
       "type": "string",
-      "minLength": 1
+      "pattern": "^(repository_[0-9a-f]{64}|record:cr_[0-9a-f]{64})$"
     },
     "recurrence_fingerprint": {
       "type": "string",
@@ -45,7 +45,8 @@
       "type": ["string", "null"]
     },
     "repository_identity": {
-      "type": ["string", "null"]
+      "type": ["string", "null"],
+      "pattern": "^(repository_[0-9a-f]{64}|record:cr_[0-9a-f]{64})$"
     },
     "component": {
       "type": ["string", "null"]
@@ -59,22 +60,11 @@
     },
     "validation_outcome": {
       "type": ["string", "null"],
-      "enum": [
-        "passed",
-        "failed",
-        "partial",
-        "unknown",
-        null
-      ]
+      "enum": ["passed", "failed", "partial", "unknown", null]
     },
     "false_positive_disposition": {
       "type": ["string", "null"],
-      "enum": [
-        "confirmed_false_positive",
-        "confirmed_true_positive",
-        "inconclusive",
-        null
-      ]
+      "enum": ["confirmed_false_positive", "confirmed_true_positive", "inconclusive", null]
     },
     "pack_version": {
       "type": ["string", "null"]
