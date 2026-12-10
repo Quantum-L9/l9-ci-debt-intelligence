@@ -261,9 +261,14 @@ def _require_bundle(bundle: Mapping[str, Any], label: str) -> None:
     failures = bundle.get("provider_failures")
     if failures:
         raise BundleAttributionError(f"{label} bundle reports provider failures")
-    for coverage in bundle.get("coverage") or []:
-        if isinstance(coverage, Mapping) and coverage.get("status") == "failed":
-            raise BundleAttributionError(f"{label} bundle coverage failed")
+    # Only a complete scan can show a finding is gone. A partial one (a rule
+    # timed out, a file was skipped) may simply not have looked: that is an
+    # unknown, never a repair or a churn.
+    coverage = [
+        item for item in bundle.get("coverage") or [] if isinstance(item, Mapping)
+    ]
+    if not coverage or any(item.get("status") != "complete" for item in coverage):
+        raise BundleAttributionError(f"{label} bundle coverage is not complete")
 
 
 def _revision(bundle: Mapping[str, Any]) -> str:

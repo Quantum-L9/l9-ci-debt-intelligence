@@ -347,3 +347,46 @@ def test_a_refused_pair_is_reported_in_the_receipt_not_raised(
         "refused": "the SDK did not name the canonical rule in the base bundle",
         "canonical_events": 0,
     }
+
+
+@pytest.mark.parametrize("status", ["partial", "failed", None])
+def test_incomplete_coverage_on_either_side_is_refused(status: Any) -> None:
+    """A scan that did not finish cannot show that a finding is gone."""
+    for side in ("base", "head"):
+        base = _bundle(PARENT, [_finding("a.py", 10), _finding("a.py", 20)])
+        head = _bundle(MERGE, [_finding("a.py", 10)])
+        target = base if side == "base" else head
+        target["coverage"] = [
+            {"provider_id": "semgrep", "status": status, "files_analyzed": 954}
+        ]
+        with pytest.raises(BundleAttributionError, match="not complete"):
+            attribute_bundle_pair(
+                base_bundle=base,
+                head_bundle=head,
+                canonical_rule_id=RULE,
+                merge_revision=MERGE,
+                merge_parents=(PARENT,),
+                validation="success",
+                removed_paths=(),
+                repository_identity=PSEUDONYM,
+                occurred_at="2026-12-08T21:41:38Z",
+                pull_request=1654,
+            )
+
+
+def test_a_bundle_without_coverage_is_refused() -> None:
+    base = _bundle(PARENT, [_finding("a.py", 10)])
+    base["coverage"] = []
+    with pytest.raises(BundleAttributionError, match="not complete"):
+        attribute_bundle_pair(
+            base_bundle=base,
+            head_bundle=_bundle(MERGE, []),
+            canonical_rule_id=RULE,
+            merge_revision=MERGE,
+            merge_parents=(PARENT,),
+            validation="success",
+            removed_paths=(),
+            repository_identity=PSEUDONYM,
+            occurred_at="2026-12-08T21:41:38Z",
+            pull_request=1,
+        )
