@@ -288,7 +288,7 @@ class ColumnContract(unittest.TestCase):
 
     def test_a_row_without_a_grouping_key_is_refused(self) -> None:
         with self.assertRaises(LearningColumnError):
-            coerce_row({"occurrence_scope": "repository_x"})
+            coerce_row({"occurrence_scope": "repository_" + "c" * 64})
 
     def test_a_row_without_a_scope_is_refused(self) -> None:
         with self.assertRaises(LearningColumnError):
@@ -297,7 +297,7 @@ class ColumnContract(unittest.TestCase):
     def test_unknown_keys_are_dropped_rather_than_widening_the_schema(self) -> None:
         row = coerce_row(
             {
-                "occurrence_scope": "repository_x",
+                "occurrence_scope": "repository_" + "c" * 64,
                 "recurrence_fingerprint": "a" * 64,
                 "surprise": "value",
             }
@@ -307,7 +307,7 @@ class ColumnContract(unittest.TestCase):
     def test_a_negative_effort_is_treated_as_unknown(self) -> None:
         row = coerce_row(
             {
-                "occurrence_scope": "repository_x",
+                "occurrence_scope": "repository_" + "c" * 64,
                 "recurrence_fingerprint": "a" * 64,
                 "effort_minutes": -5,
             }

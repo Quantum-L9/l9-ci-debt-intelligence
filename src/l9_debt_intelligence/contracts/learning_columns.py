@@ -20,10 +20,31 @@ dataclass, so the three cannot drift.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
 SCHEMA_VERSION = "l9.learning-observation/v1"
+
+#: A keyed repository pseudonym: the only repository identity the corpus may
+#: carry (AGENTS.md: never distribute repository identities).
+REPOSITORY_PSEUDONYM = re.compile(r"repository_[0-9a-f]{64}")
+
+#: The record-local scope a projector falls back to when no pseudonym exists.
+RECORD_LOCAL_SCOPE = re.compile(r"record:cr_[0-9a-f]{64}")
+
+
+def is_admitted_scope(value: object) -> bool:
+    """True for the only two scope forms a projector may emit.
+
+    `occurrence_scope` and `repository_identity` were carried as free strings,
+    so a producer field holding a raw `owner/name` reached the snapshot
+    verbatim. Anything else is refused rather than carried.
+    """
+    return isinstance(value, str) and bool(
+        REPOSITORY_PSEUDONYM.fullmatch(value) or RECORD_LOCAL_SCOPE.fullmatch(value)
+    )
+
 
 #: Column order for any tabular projection of an observation. Fixed, because a
 #: reordering would change every partition hash without changing any fact.
@@ -69,6 +90,21 @@ def coerce_row(document: Mapping[str, Any]) -> dict[str, Any]:
     scope = document.get("occurrence_scope")
     if not isinstance(scope, str) or not scope:
         raise LearningColumnError("observation has no occurrence_scope")
+    # Rows are persisted at ingestion, so a row written before ingestion
+    # refused raw identities is still on disk. Checking here makes a snapshot
+    # over such a store fail closed instead of carrying it. The value is never
+    # echoed: the message must not repeat what it refuses.
+    if not is_admitted_scope(scope):
+        raise LearningColumnError(
+            "observation occurrence_scope is neither a repository pseudonym "
+            "nor a record-local scope"
+        )
+    identity = document.get("repository_identity")
+    if identity is not None and not is_admitted_scope(identity):
+        raise LearningColumnError(
+            "observation repository_identity is neither a repository pseudonym "
+            "nor a record-local scope"
+        )
     fingerprint = document.get("recurrence_fingerprint")
     if not isinstance(fingerprint, str) or len(fingerprint) != FINGERPRINT_LENGTH:
         raise LearningColumnError("observation has no valid grouping key")
