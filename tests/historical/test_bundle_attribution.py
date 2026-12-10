@@ -298,3 +298,52 @@ def test_an_unmerged_pull_request_attributes_nothing() -> None:
             pr_number=7,
             pseudonym_key=b"x" * 32,
         )
+
+
+def test_a_refused_pair_is_reported_in_the_receipt_not_raised(
+    tmp_path: Path,
+) -> None:
+    """A refused pair must not abort after the PR's own events were admitted."""
+    from l9_debt_intelligence.historical.bootstrap import BundlePair, run_bootstrap
+    from l9_debt_intelligence.ingestion.service import IngestionService
+
+    class OnePullProvider:
+        def harvest_pull_request(self, **_: Any) -> tuple[Any, ...]:
+            return (
+                _obs(
+                    "pull_request",
+                    "1",
+                    {
+                        "number": 7,
+                        "merge_commit_sha": MERGE,
+                        "merged_at": "2026-12-08T21:41:38Z",
+                        "head": {"sha": "f" * 40},
+                    },
+                ),
+            )
+
+    ingress = IngestionService(
+        event_schema=ROOT / "schemas/intelligence/corpus-event.schema.json",
+        compatibility_registry=ROOT / ".l9/producer-compatibility.json",
+        storage_root=tmp_path / "corpus",
+    )
+    pair = BundlePair(
+        base=_bundle(PARENT, [_finding("a.py", 1, rule="OTHER")]),
+        head=_bundle(MERGE, []),
+        canonical_rule_id=RULE,
+        merge_parents=(PARENT,),
+    )
+    result = run_bootstrap(
+        repository="acme/widget",
+        pr_number=7,
+        provider=OnePullProvider(),
+        ingress=ingress,
+        pseudonym_key=b"x" * 32,
+        state_root=tmp_path / "state",
+        bundle_pair=pair,
+    )
+    document = result.as_dict()
+    assert document["bundle_attribution"] == {
+        "refused": "the SDK did not name the canonical rule in the base bundle",
+        "canonical_events": 0,
+    }

@@ -375,3 +375,45 @@ rule's two candidates, 1 positive, 1 negative and 1 decoy.
 safety each rest on one verified repair (PR #1240). The compiler's criteria
 (`compilation/scoring.py:66-68`) do not weigh sample size. The state is
 computed, not admitted (L9-PROMOTION-001).
+
+### Batch completion (9 genuine candidates, not 10)
+
+The same qualifying query over l9-ci-core and l9-ci-sdk (first-parent merges
+since 2026-10-15 whose Python diff removes a bare or broad `except`) returns
+one PR: l9-ci-core #203 (`d3fc1b30` → `f1a69c90`). The batch is therefore 9
+candidates. It was not padded.
+
+#203 scans: same SDK, Semgrep 1.188.0 and ruleset digest `347b3146a3f47f0f`;
+coverage `complete` on both sides; 0 errors; 36 and 33 files analyzed.
+- The three-file difference is files the PR moved or removed.
+- Bundle sha256: `ff6f1ca4…` / `e2262a16…`.
+- Zero `L9-PYTHON-BROAD-EXCEPT` findings on either side: the removed `except`
+  lines were in test files, which the SDK scan does not cover.
+- Attribution refused it ("the SDK did not name the canonical rule in the base
+  bundle"). It contributes no canonical event.
+
+#203 also exposed defect D2: a refused pair raised after the PR's own events
+were admitted, so the bootstrap wrote no receipt. Fixed here: the refusal is
+recorded as `bundle_attribution.refused` and the exit code is 3. Test:
+`test_a_refused_pair_is_reported_in_the_receipt_not_raised`, which fails on
+`eba74ea`.
+
+Rerun on all 9:
+- 87 records;
+- snapshot `cs_20217615…`, hash `0bbaf3f2…`, `valid`;
+- analysis `ar_ed8317ee…`, hash `ad2ceab7…`, `valid`;
+- compilation hash `03009067…`, `valid`;
+- held-out evaluation 6/6 passed.
+
+`L9-PYTHON-BROAD-EXCEPT` is unchanged: **4.25, `promotion_eligible`**.
+
+| Component | Value | Evidence |
+|---|---|---|
+| recurrence | 5 | |
+| scope breadth | 5 | |
+| effort | 0 | |
+| repair success | 5 | rests on **1** verified repair (#1240): 1 passed, 0 failed |
+| false-positive safety | 5 | rests on **1** confirmed true positive (#1240): 0 false positives |
+
+The other canonical event (#825) is `outcome_unknown` and counts toward
+neither.
