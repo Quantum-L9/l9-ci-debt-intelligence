@@ -10,4 +10,4 @@
 # Repo.mk repo-check installs this file and runs `python -m mypy`, blocking.
 mypy==2.3.0
 types-jsonschema>=4.23
-types-PyYAML>=6.0
+types-PyYAML>=6.0.12.20261122
