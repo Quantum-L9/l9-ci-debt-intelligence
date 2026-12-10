@@ -2,8 +2,10 @@ name: Publish signed defense pack
 on:
   workflow_dispatch:
     inputs:
-      compilation_artifact:
-        description: Name of the verified compilation artifact
+      snapshot_release_tag:
+        description: >-
+          Tag of the draft staging release on this repository whose
+          snapshot.tar.gz asset holds the verified corpus snapshot
         required: true
         type: string
       pack_version:
@@ -35,14 +37,20 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment:
       name: defense-${{ inputs.channel }}
     steps:
       - name: Checkout immutable revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      # Pin the interpreter: the default on PATH varies by runner image, and
+      # the dev extra's l9-ci pin requires Python >= 3.12.
+      - name: Use Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
       - name: Validate signing secret
         env:
           PRIVATE_KEY_B64: ${{ secrets.L9_DEFENSE_PACK_PRIVATE_KEY_B64 }}
@@ -63,11 +71,105 @@ jobs:
             --no-input \
             -r requirements/snapshot.txt \
             -r requirements/publication.txt
-      - name: Download verified compilation
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.compilation_artifact }}
-          path: incoming-compilation
+      # compile-candidates executes each semgrep_reference through
+      # l9_ci.evaluation.evaluate_source (compilation/regression.py
+      # default_evaluator), which runs `semgrep` from PATH; without it every
+      # held-out result is not_run and no reference is executable or packed.
+      # Semgrep cannot share the project environment (pyproject.toml dev
+      # extra note), so it is isolated. 1.188.0 is l9-ci-core's lock and lies
+      # inside the SDK's supported range (>=1.100.0,<2.0.0).
+      - name: Install Semgrep (isolated)
+        run: pipx install semgrep==1.188.0
+      # The corpus lives on the C1 ingress host, which no Actions run can
+      # reach. The operator builds and verifies a snapshot there with the
+      # deployed install and stages it as a draft release asset
+      # (docs/campaigns/ci-fr01/lanes/LEARNED-RULE-E2E.md); everything after
+      # the snapshot runs here. The draft is left in place: the publication
+      # contract does not permit deleting it.
+      - name: Download staged snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_TAG: ${{ inputs.snapshot_release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p incoming-snapshot
+          gh release download "${STAGING_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern snapshot.tar.gz \
+            --dir "${RUNNER_TEMP}"
+          test -f "${RUNNER_TEMP}/snapshot.tar.gz" || {
+            echo "release ${STAGING_TAG} has no snapshot.tar.gz" >&2
+            exit 1
+          }
+          if tar -tzf "${RUNNER_TEMP}/snapshot.tar.gz" \
+            | grep -E '(^/|(^|/)\.\.(/|$))'; then
+            echo "staged snapshot has an unsafe member path" >&2
+            exit 1
+          fi
+          tar -xzf "${RUNNER_TEMP}/snapshot.tar.gz" \
+            --no-same-owner \
+            -C incoming-snapshot
+      - name: Locate and verify snapshot
+        id: snapshot
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          manifest="$(
+            find incoming-snapshot \
+              -maxdepth 2 \
+              -type f \
+              -name manifest.json \
+              -print \
+              | head -n 1
+          )"
+          test -n "${manifest}" || {
+            echo "snapshot manifest not found" >&2
+            exit 1
+          }
+          snapshot_path="$(dirname "${manifest}")"
+          l9-intelligence verify-snapshot \
+            "${snapshot_path}" \
+            --output evidence/snapshot-verify.json
+          echo "path=${snapshot_path}" >> "${GITHUB_OUTPUT}"
+      - name: Build and verify analytics
+        id: analytics
+        env:
+          SNAPSHOT_PATH: ${{ steps.snapshot.outputs.path }}
+        run: |
+          set -euo pipefail
+          l9-intelligence build-analytics \
+            "${SNAPSHOT_PATH}" \
+            --analytics-root work/analysis \
+            --output evidence/analytics-build.json
+          analysis_path="$(
+            jq -er .analysis_path evidence/analytics-build.json
+          )"
+          l9-intelligence verify-analytics \
+            "${analysis_path}" \
+            --output evidence/analytics-verify.json
+          echo "path=${analysis_path}" >> "${GITHUB_OUTPUT}"
+      - name: Compile and verify candidates
+        id: compilation
+        env:
+          ANALYSIS_PATH: ${{ steps.analytics.outputs.path }}
+        run: |
+          set -euo pipefail
+          l9-intelligence compile-candidates \
+            "${ANALYSIS_PATH}" \
+            --compilation-root work/compilation \
+            --output evidence/compile.json
+          compilation_path="$(
+            jq -er .compilation_path evidence/compile.json
+          )"
+          l9-intelligence verify-compilation \
+            "${compilation_path}" \
+            --output evidence/compile-verify.json
+          eligible="$(jq -er .promotion_eligible_count evidence/compile.json)"
+          if [[ "${eligible}" -eq 0 ]]; then
+            echo "no promotion-eligible candidate: the pack would be empty" >&2
+            exit 1
+          fi
+          echo "path=${compilation_path}" >> "${GITHUB_OUTPUT}"
       - name: Restore signing key
         env:
           PRIVATE_KEY_B64: ${{ secrets.L9_DEFENSE_PACK_PRIVATE_KEY_B64 }}
@@ -78,25 +180,6 @@ jobs:
             | base64 --decode \
             > "${RUNNER_TEMP}/l9-signing/private.pem"
           chmod 600 "${RUNNER_TEMP}/l9-signing/private.pem"
-      - name: Locate and verify compilation
-        id: compilation
-        run: |
-          set -euo pipefail
-          manifest="$(
-            find incoming-compilation \
-              -type f \
-              -name manifest.json \
-              -print \
-              | head -n 1
-          )"
-          test -n "${manifest}" || {
-            echo "compiler manifest not found" >&2
-            exit 1
-          }
-          compilation_path="$(dirname "${manifest}")"
-          l9-intelligence verify-compilation \
-            "${compilation_path}"
-          echo "path=${compilation_path}" >> "${GITHUB_OUTPUT}"
       - name: Assemble defense pack
         run: |
           set -euo pipefail
@@ -166,6 +249,9 @@ jobs:
           cp "${archive}" dist/
           archive_name="$(basename "${archive}")"
           echo "archive_name=${archive_name}" >> "${GITHUB_OUTPUT}"
+      # The release tag does not exist before this step, so it is created at
+      # the revision that built the pack. `--verify-tag` aborted on a missing
+      # tag, so no release could ever be created.
       - name: Create immutable GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -184,7 +270,18 @@ jobs:
             .l9/default-compatibility.json \
             --title "L9 Defense Pack ${{ inputs.pack_version }}" \
             --notes "Channel: ${{ inputs.channel }}" \
-            --verify-tag
+            --target "${GITHUB_SHA}"
+      - name: Upload pipeline evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: defense-pack-evidence-${{ github.run_id }}
+          path: |
+            evidence/
+            dist/build-result.json
+            dist/publication-manifest.json
+            dist/verification.json
+          if-no-files-found: warn
       - name: Remove private key
         if: always()
         run: |
