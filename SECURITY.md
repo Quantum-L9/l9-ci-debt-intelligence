@@ -63,7 +63,7 @@ Key vectors: Attack Vector, Attack Complexity, Privileges Required, User Interac
 All repositories use:
 
 - **gitleaks** — secret scanning on every commit
-- **Semgrep** — SAST via `l9-analysis.yml` (stack-selected rulesets)
+- **Semgrep** — SAST via organization analysis (`Analyze (central Core)`, Core `org-ci.yml`)
 - **Dependabot** — github-actions SHA-pin freshness (no pip/npm unless added)
 - **OpenSSF Scorecard** — supply-chain security posture scoring where enabled
 

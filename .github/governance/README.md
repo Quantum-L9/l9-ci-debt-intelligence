@@ -1,5 +1,12 @@
 # L9 CI instantiation pack
 
+> **Superseded caller wiring.** Do not add `.github/workflows/l9-analysis.yml`
+> or any `uses: Quantum-L9/l9-ci-core/.github/workflows/...` caller. Organization
+> analysis (`Analyze (central Core)`) is supplied by the org required-workflow
+> ruleset from Core `org-ci.yml`; a copied caller is a second, ungoverned
+> evaluation (`Quantum-L9/l9-ci-core` `docs/ACTIVATION.md:150-155`). The copied
+> caller was retired in CALLER-PIN-RECONCILE.
+
 Drop-in governance for a repository adopting l9-ci-core **v2**. Copy the six
 `*.yaml` files in this directory into your repo at **`.github/governance/`** —
 that is the path `resolve-governance` and `validate-governance` read.
@@ -7,8 +14,8 @@ that is the path `resolve-governance` and `validate-governance` read.
 This pack is **language-agnostic**: it works unchanged for **Python and
 Node.js** repos. `semgrep` is the single provider the pinned SDK normalizes,
 and semgrep scans Python, JavaScript, and TypeScript alike. The only
-per-language difference lives in the caller workflow's semgrep `--config`
-rulesets (see [`../l9-analysis.yml`](../l9-analysis.yml)), never in this pack.
+per-language difference lives in Core's organization analysis, never in this
+pack.
 
 > **Format gotcha — these are JSON.** The resolver parses each file with
 > `json.loads`, so the `.yaml` files must be **valid JSON**: double-quoted
@@ -115,8 +122,8 @@ For a strict-TypeScript service (e.g. eslint + `tsc --noEmit` + `vitest run`):
    `eslint .`, `tsc --noEmit` (type soundness, honors `strict: true`, emits no
    JS), and `vitest run` (one-shot — never bare `vitest`, which is watch mode).
    Package manager is auto-detected from the lockfile.
-3. Copy `l9-analysis.yml` and drop the Python ruleset — keep only:
-   `semgrep scan --config p/javascript --config p/typescript`.
+3. Do not copy an `l9-analysis.yml` caller; organization analysis is Core's
+   (`docs/ACTIVATION.md:150-155`).
 4. Keep your existing `tsconfig.json`, `.eslintrc*`, and `vitest.config.ts` as
    the source of truth — the templates invoke your tools, they do not replace
    your configs.
@@ -126,9 +133,8 @@ For a strict-TypeScript service (e.g. eslint + `tsc --noEmit` + `vitest run`):
 ## Wiring
 
 1. Copy this directory's six files to `.github/governance/`.
-2. Copy [`../l9-analysis.yml`](../l9-analysis.yml) to
-   `.github/workflows/l9-analysis.yml` and set the semgrep `--config` line for
-   your language.
+2. Do not copy an `l9-analysis.yml` caller: the org required-workflow ruleset
+   supplies `Analyze (central Core)` (`docs/ACTIVATION.md:150-155`).
 3. (Optional) copy the matching lint/test template for your language:
    [`../l9-lint-test.yml`](../l9-lint-test.yml) (Python) or
    [`../l9-lint-test-node.yml`](../l9-lint-test-node.yml) (Node/TypeScript).
