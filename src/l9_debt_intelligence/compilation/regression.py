@@ -13,10 +13,10 @@ SEMGREP_REFERENCE_KIND = "semgrep_reference"
 
 Evaluator = Callable[[str, str, str], Any]
 
-#: The SDK revision the dev extra pins (main ``e6db9e72``, 2.1.0). A reference
+#: The SDK revision the dev extra pins (main ``65bb58a4``, 2.1.0). A reference
 #: records it as the pin, beside the provenance of the SDK that actually ran.
 SDK_VERSION = "2.1.0"
-SDK_REVISION = "e6db9e7281e370b50ad0b26fb329b2b4a1b18031"
+SDK_REVISION = "65bb58a4314fcf21314c5965bb13744c6ea740e0"
 
 #: Provenance when the executing SDK cannot be identified: unknown, never the pin.
 UNKNOWN_PROVENANCE: dict[str, str | None] = {
@@ -64,6 +64,17 @@ _BROAD_EXCEPT_POSITIVE = (
     "    except Exception:\n"
     "        return None\n"
 )
+#: NF24: the bound form. The packaged rule reports it from SDK main ``65bb58a4``
+#: (l9-ci-sdk#178, closing D12's deferred obligation), so it is a held-out
+#: positive: an SDK that stops reporting it fails the regression.
+_BROAD_EXCEPT_BOUND_POSITIVE = (
+    "def load(path):\n"
+    "    try:\n"
+    "        return open(path).read()\n"
+    "    except Exception as error:\n"
+    "        log(error)\n"
+    "        return None\n"
+)
 _BROAD_EXCEPT_NEGATIVE = (
     "def load(path):\n"
     "    try:\n"
@@ -82,15 +93,20 @@ SDK_RULE_REFERENCES: dict[str, dict[str, Any]] = {
     "L9-PYTHON-BROAD-EXCEPT": {
         "provider_rule_id": "l9.baseline.python.broad-except",
         "ruleset": "l9-baseline",
-        "coverage_limitations": [
-            "NF24 deferred obligation (D12): the packaged rule does not report "
-            "'except Exception as <name>:' and related forms; recall is partial",
-        ],
+        # NF24 (D12) is no longer a coverage limitation: the pinned SDK
+        # reports the bound form, and the held-out positive below proves it.
+        "coverage_limitations": [],
         "held_out": [
             {
                 "name": "positive",
                 "path": "src/held_out/broad_except_positive.py",
                 "content": _BROAD_EXCEPT_POSITIVE,
+                "expected_match": True,
+            },
+            {
+                "name": "bound_positive",
+                "path": "src/held_out/broad_except_bound_positive.py",
+                "content": _BROAD_EXCEPT_BOUND_POSITIVE,
                 "expected_match": True,
             },
             {

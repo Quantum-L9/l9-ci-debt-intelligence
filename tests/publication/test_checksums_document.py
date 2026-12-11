@@ -74,7 +74,7 @@ def _executability_double(path: str, content: str, ruleset: str) -> _DoubleEvalu
     """
     findings = (
         (_DoubleFinding("L9-PYTHON-BROAD-EXCEPT"),)
-        if "except Exception:" in content
+        if "except Exception" in content
         else ()
     )
     return _DoubleEvaluation(complete=True, findings=findings)

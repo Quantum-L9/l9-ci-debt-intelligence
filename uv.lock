@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.12'",
@@ -266,7 +266,7 @@ wheels = [
 [[package]]
 name = "l9-ci"
 version = "2.1.0"
-source = { git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=e6db9e7281e370b50ad0b26fb329b2b4a1b18031#e6db9e7281e370b50ad0b26fb329b2b4a1b18031" }
+source = { git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=65bb58a4314fcf21314c5965bb13744c6ea740e0#65bb58a4314fcf21314c5965bb13744c6ea740e0" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
@@ -297,7 +297,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=43,<51" },
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "jsonschema", specifier = ">=4.23,<5" },
-    { name = "l9-ci", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=e6db9e7281e370b50ad0b26fb329b2b4a1b18031" },
+    { name = "l9-ci", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=65bb58a4314fcf21314c5965bb13744c6ea740e0" },
     { name = "pyarrow", specifier = ">=25.0.1,<26" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0.3,<10" },
     { name = "pyyaml", specifier = ">=6.0,<7" },

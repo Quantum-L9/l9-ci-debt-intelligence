@@ -8,7 +8,7 @@ names the same canonical rule. The compiler references the packaged SDK rule
 and executes it through the public ``l9_ci.evaluation.evaluate_source`` on
 reviewed held-out sources; only an executed reference is ever packed.
 
-``RealEvaluatorTests`` run the real SDK (main ``e6db9e72``) and Semgrep
+``RealEvaluatorTests`` run the real SDK (main ``65bb58a4``) and Semgrep
 1.186.0 with no mock of the result. ``FailClosedTests`` drive the same
 compiler with a stub evaluator to reach the paths a real Semgrep cannot be
 made to take on demand.
@@ -180,7 +180,7 @@ class RealEvaluatorTests(unittest.TestCase):
             # Review finding: the reference names the SDK that actually ran,
             # read from its install record, not the pin it was built against.
             self.assertEqual(
-                "e6db9e7281e370b50ad0b26fb329b2b4a1b18031",
+                "65bb58a4314fcf21314c5965bb13744c6ea740e0",
                 reference["sdk"]["executed"]["revision"],
             )
             self.assertEqual(
@@ -190,11 +190,19 @@ class RealEvaluatorTests(unittest.TestCase):
             self.assertFalse(
                 any("sdk provenance" in item for item in reference["limitations"])
             )
+            # NF24's bound form is a held-out positive, detected by the pinned
+            # SDK (l9-ci-sdk#178), so it is no longer a recorded limitation.
             self.assertEqual(
-                ["passed", "passed", "passed"],
+                ["passed", "passed", "passed", "passed"],
                 [item["status"] for item in reference["held_out_results"]],
             )
-            self.assertTrue(any("NF24" in item for item in reference["limitations"]))
+            self.assertTrue(
+                any(
+                    item["fixture_id"].startswith("held_out_bound_positive_")
+                    for item in reference["held_out_results"]
+                )
+            )
+            self.assertFalse(any("NF24" in item for item in reference["limitations"]))
             self.assertEqual("valid", verify_compilation(compilation)["status"])
             # One static finding is evidence of a class, not of prevention
             # value: with no repair or effectiveness evidence its score stays
@@ -266,7 +274,7 @@ class FailClosedTests(unittest.TestCase):
         self,
     ) -> None:
         def detects(path: str, content: str, ruleset: str) -> _Evaluation:
-            hit = "except Exception:" in content
+            hit = "except Exception" in content
             return _Evaluation(
                 complete=True,
                 findings=(_Finding(CLASS),) if hit else (),
@@ -300,7 +308,7 @@ class FailClosedTests(unittest.TestCase):
             )
 
         def detects(path: str, content: str, ruleset: str) -> _Evaluation:
-            hit = "except Exception:" in content
+            hit = "except Exception" in content
             return _Evaluation(
                 complete=True,
                 findings=(_Finding(CLASS),) if hit else (),
