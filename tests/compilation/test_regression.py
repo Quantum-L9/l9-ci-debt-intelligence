@@ -35,13 +35,15 @@ class RegressionTests(unittest.TestCase):
         # D11 accepted exactly one class; widening this needs a new decision.
         self.assertEqual(["L9-PYTHON-BROAD-EXCEPT"], sorted(SDK_RULE_REFERENCES))
 
-    def test_held_out_set_has_a_positive_a_negative_and_the_decoy(self) -> None:
+    def test_held_out_set_has_both_positives_a_negative_and_the_decoy(self) -> None:
         fixtures = held_out_fixtures(CANDIDATE)
         self.assertEqual(
-            [True, False, False], [item["expected_match"] for item in fixtures]
+            [True, True, False, False], [item["expected_match"] for item in fixtures]
         )
         self.assertIn("except Exception:", fixtures[0]["content"])
-        self.assertIn("L9_CANDIDATE_", fixtures[2]["content"])
+        # NF24's bound form, reported by the pinned SDK (l9-ci-sdk#178).
+        self.assertIn("except Exception as error:", fixtures[1]["content"])
+        self.assertIn("L9_CANDIDATE_", fixtures[3]["content"])
         self.assertEqual(
             {CANDIDATE["candidate_id"]}, {item["candidate_id"] for item in fixtures}
         )
