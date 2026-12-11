@@ -13,14 +13,22 @@
 PYTHON ?= python3
 VENV := $(CURDIR)/.venv
 BIN := $(VENV)/bin
-export PATH := $(BIN):$(PATH)
+# The full suite's real-evaluator tests (tests/compilation) execute a real
+# `semgrep`. Provision the same pinned version the compilation, publication and
+# effectiveness workflows install with pipx, in its own environment (as pipx
+# does) so its dependencies never resolve against the project's.
+SEMGREP_VERSION := 1.186.0
+SEMGREP_VENV := $(VENV)/tools/semgrep
+export PATH := $(BIN):$(SEMGREP_VENV)/bin:$(PATH)
 
 .PHONY: repo-setup repo-validate repo-check repo-test-fast repo-test
 
-repo-setup: ## Create .venv and install the project with dev extras
+repo-setup: ## Create .venv, install the project with dev extras, and provision pinned semgrep
 	@test -x "$(BIN)/python" || $(PYTHON) -m venv "$(VENV)"
 	@"$(BIN)/pip" install --quiet --upgrade pip
 	@"$(BIN)/pip" install --quiet -e ".[dev]"
+	@test -x "$(SEMGREP_VENV)/bin/semgrep" || $(PYTHON) -m venv "$(SEMGREP_VENV)"
+	@"$(SEMGREP_VENV)/bin/pip" install --quiet "semgrep==$(SEMGREP_VERSION)"
 
 repo-validate: ## Byte-compile and import the package
 	@python -m compileall -q src
