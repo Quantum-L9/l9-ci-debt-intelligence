@@ -46,7 +46,7 @@ index b84a798..15ec935 100644
 -  "l9-ci @ git+https://github.com/Quantum-L9/l9-ci-sdk@65bb58a4314fcf21314c5965bb13744c6ea740e0 ; python_version >= '3.12'",
 +  "l9-ci @ git+https://github.com/Quantum-L9/l9-ci-sdk@v2.1.0 ; python_full_version >= '3.12'",
  ]
- 
+
  [tool.pytest.ini_options]
 diff --git a/uv.lock b/uv.lock
 index 8356610..6ee12c4 100644
