@@ -38,7 +38,11 @@ def _pyproject_ref() -> str:
     dev = _toml(ROOT / "pyproject.toml")["project"]["optional-dependencies"]["dev"]
     [spec] = [item for item in dev if item.startswith("l9-ci @ ")]
     url, _, marker = spec.partition(";")
-    assert marker.strip() == "python_version >= '3.12'", spec
+    # uv add normalises python_version to python_full_version; same condition.
+    assert marker.strip() in {
+        "python_version >= '3.12'",
+        "python_full_version >= '3.12'",
+    }, spec
     assert url.strip().startswith(f"l9-ci @ {SDK_URL}"), spec
     return url.strip().removeprefix(f"l9-ci @ {SDK_URL}")
 
