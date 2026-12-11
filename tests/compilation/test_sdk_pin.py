@@ -21,9 +21,9 @@ import re
 import tempfile
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from l9_debt_intelligence.compilation import emitters
 from l9_debt_intelligence.compilation.regression import (
@@ -244,7 +244,7 @@ class UnknownPinTests(unittest.TestCase):
             self.assertEqual({"version": None, "revision": None}, locked_sdk_pin(root))
 
     def test_unknown_pin_limitation_names_the_executed_revision(self) -> None:
-        with mock.patch.object(emitters, "SDK_REVISION", None):
+        with unittest.mock.patch.object(emitters, "SDK_REVISION", None):
             limitations = emitters._provenance_limitations(
                 {"package": "l9-ci", "version": "2.1.0", "revision": A}
             )
@@ -257,7 +257,7 @@ class UnknownPinTests(unittest.TestCase):
         )
 
     def test_unknown_pin_with_no_executed_revision_is_still_unknown(self) -> None:
-        with mock.patch.object(emitters, "SDK_REVISION", None):
+        with unittest.mock.patch.object(emitters, "SDK_REVISION", None):
             limitations = emitters._provenance_limitations(
                 {"package": None, "version": None, "revision": None}
             )
@@ -280,8 +280,8 @@ class UnknownPinTests(unittest.TestCase):
             "recurrence_fingerprint": "fingerprint_x",
         }
         with (
-            mock.patch.object(emitters, "SDK_REVISION", None),
-            mock.patch.object(emitters, "SDK_VERSION", None),
+            unittest.mock.patch.object(emitters, "SDK_REVISION", None),
+            unittest.mock.patch.object(emitters, "SDK_VERSION", None),
         ):
             reference = emitters.semgrep_reference(
                 candidate, [], {"package": "l9-ci", "version": "2.1.0", "revision": A}
