@@ -1,0 +1,24 @@
+# Consumer edges this repository declares (l9.bindings/v1; schema owned by
+# Quantum-L9/l9-ci-core .l9/bindings.schema.json). Core's converge engine opens
+# the pull request that moves a drifted pin; nothing here merges by itself.
+schema: l9.bindings/v1
+consumer: Quantum-L9/l9-ci-debt-intelligence
+bindings:
+  - id: ci-sdk
+    description: >-
+      The public SDK evaluator (l9-ci, Quantum-L9/l9-ci-sdk) is a git
+      dependency in the dev extra of pyproject.toml, pinned on the v2 channel;
+      uv.lock records the commit it resolved to, and that lock entry is the
+      only place the code reads the pin from (compilation/regression.py
+      locked_sdk_pin). The refresh rewrites the specifier in place to the
+      release tag (--optional dev keeps it in the dev extra, --raw keeps the
+      inline git URL and its python marker, --no-sync installs nothing) and
+      relocks, so a move touches pyproject.toml and uv.lock alone.
+    producer: Quantum-L9/l9-ci-sdk
+    channel: v2
+    class: library
+    lock: uv.lock
+    package: l9-ci
+    refresh: "uv add --optional dev --raw --no-sync \"{package} @ git+https://github.com/Quantum-L9/l9-ci-sdk@v{version} ; python_version >= '3.12'\""
+    policy:
+      auto_merge: false
