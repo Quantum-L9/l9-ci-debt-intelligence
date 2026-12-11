@@ -8,7 +8,7 @@ names the same canonical rule. The compiler references the packaged SDK rule
 and executes it through the public ``l9_ci.evaluation.evaluate_source`` on
 reviewed held-out sources; only an executed reference is ever packed.
 
-``RealEvaluatorTests`` run the real SDK (main ``65bb58a4``) and Semgrep
+``RealEvaluatorTests`` run the real SDK (the ``uv.lock`` pin) and Semgrep
 1.186.0 with no mock of the result. ``FailClosedTests`` drive the same
 compiler with a stub evaluator to reach the paths a real Semgrep cannot be
 made to take on demand.
@@ -25,7 +25,7 @@ from typing import Any
 
 from l9_debt_intelligence.analytics.builder import build_analytics
 from l9_debt_intelligence.compilation.builder import build_compilation
-from l9_debt_intelligence.compilation.regression import Evaluator
+from l9_debt_intelligence.compilation.regression import Evaluator, locked_sdk_pin
 from l9_debt_intelligence.compilation.verify import verify_compilation
 from l9_debt_intelligence.historical.bootstrap import repository_root
 from l9_debt_intelligence.ingestion.historical_resolution import (
@@ -179,10 +179,13 @@ class RealEvaluatorTests(unittest.TestCase):
             self.assertIsNone(reference["pack"])
             # Review finding: the reference names the SDK that actually ran,
             # read from its install record, not the pin it was built against.
+            # The pin it records is the commit uv.lock locks l9-ci to
+            # (tests/compilation/test_sdk_pin.py binds that to pyproject).
             self.assertEqual(
-                "65bb58a4314fcf21314c5965bb13744c6ea740e0",
-                reference["sdk"]["executed"]["revision"],
+                locked_sdk_pin(repository_root())["revision"],
+                reference["sdk"]["pinned"]["revision"],
             )
+            self.assertIsNotNone(reference["sdk"]["executed"]["revision"])
             self.assertEqual(
                 reference["sdk"]["pinned"]["revision"],
                 reference["sdk"]["executed"]["revision"],

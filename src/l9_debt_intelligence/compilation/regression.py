@@ -3,7 +3,10 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import json
+import re
+import tomllib
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 #: The one executable candidate kind (ADR 0026 decision 2a, Path A): a
@@ -13,10 +16,70 @@ SEMGREP_REFERENCE_KIND = "semgrep_reference"
 
 Evaluator = Callable[[str, str, str], Any]
 
-#: The SDK revision the dev extra pins (main ``65bb58a4``, 2.1.0). A reference
-#: records it as the pin, beside the provenance of the SDK that actually ran.
-SDK_VERSION = "2.1.0"
-SDK_REVISION = "65bb58a4314fcf21314c5965bb13744c6ea740e0"
+#: The distribution whose lock entry is the SDK pin.
+SDK_PACKAGE = "l9-ci"
+
+#: This project's distribution name; ``uv.lock`` is read only beside a
+#: ``pyproject.toml`` that declares it, so no unrelated lock is ever taken.
+_PROJECT = "l9-ci-debt-intelligence"
+
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def _declares_project(pyproject: Path) -> bool:
+    try:
+        document = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    project = document.get("project")
+    name = project.get("name") if isinstance(project, dict) else None
+    return name == _PROJECT
+
+
+def locked_sdk_pin(root: Path | None = None) -> dict[str, str | None]:
+    """Version and commit that ``uv.lock`` locks ``l9-ci`` to.
+
+    ``uv.lock`` is the one source of truth for the pin: Core's binding engine
+    moves it (with ``pyproject.toml``) and reads the same field back as the
+    pin, the commit after ``#`` in the git source, because the pyproject
+    specifier may name a release tag rather than a commit. ``root`` defaults to
+    the checkout this module is imported from. A field that cannot be read from
+    a lock beside this project's ``pyproject.toml`` is ``None``, never a
+    remembered value.
+    """
+    unknown: dict[str, str | None] = {"version": None, "revision": None}
+    base = Path(__file__).resolve().parents[3] if root is None else root
+    lock = base / "uv.lock"
+    if not lock.is_file() or not _declares_project(base / "pyproject.toml"):
+        return unknown
+    try:
+        document = tomllib.loads(lock.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return unknown
+    entries = document.get("package")
+    if not isinstance(entries, list):
+        return unknown
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("name") != SDK_PACKAGE:
+            continue
+        version = entry.get("version")
+        source = entry.get("source")
+        url = source.get("git") if isinstance(source, dict) else None
+        commit = url.rpartition("#")[2] if isinstance(url, str) else ""
+        return {
+            "version": version if isinstance(version, str) else None,
+            "revision": commit if _COMMIT.fullmatch(commit) else None,
+        }
+    return unknown
+
+
+#: The SDK pin a reference records beside the provenance of the SDK that
+#: actually ran. Read from ``uv.lock``, so a binding refresh moves it with no
+#: source edit; ``None`` when this module does not run from a checkout whose
+#: lock resolves it, which a reference then reports as an unknown pin.
+_PIN = locked_sdk_pin()
+SDK_VERSION: str | None = _PIN["version"]
+SDK_REVISION: str | None = _PIN["revision"]
 
 #: Provenance when the executing SDK cannot be identified: unknown, never the pin.
 UNKNOWN_PROVENANCE: dict[str, str | None] = {
@@ -64,7 +127,7 @@ _BROAD_EXCEPT_POSITIVE = (
     "    except Exception:\n"
     "        return None\n"
 )
-#: NF24: the bound form. The packaged rule reports it from SDK main ``65bb58a4``
+#: NF24: the bound form. The packaged rule reports it from SDK 2.1.0
 #: (l9-ci-sdk#178, closing D12's deferred obligation), so it is a held-out
 #: positive: an SDK that stops reporting it fails the regression.
 _BROAD_EXCEPT_BOUND_POSITIVE = (

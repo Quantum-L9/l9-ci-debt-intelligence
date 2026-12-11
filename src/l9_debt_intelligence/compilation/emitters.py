@@ -124,6 +124,11 @@ def semgrep_reference(
 def _provenance_limitations(provenance: dict[str, str | None]) -> list[str]:
     """Say when the SDK that ran cannot be shown to be the pinned one."""
     executed = provenance.get("revision")
+    if SDK_REVISION is None:
+        return [
+            "sdk pin unknown: uv.lock records no l9-ci commit for this checkout; "
+            f"executed {executed}"
+        ]
     if executed is None:
         return [
             "sdk provenance unknown: the executing SDK recorded no revision; "

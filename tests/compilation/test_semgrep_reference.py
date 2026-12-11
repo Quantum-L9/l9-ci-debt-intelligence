@@ -7,7 +7,7 @@ evidence-selected class is ``L9-PYTHON-BROAD-EXCEPT`` (T-PROBE receipt
 2026-12-04), provider rule ``l9.baseline.python.broad-except`` in the
 ``l9-baseline`` profile.
 
-The SDK is pinned to main ``65bb58a4`` (2.1.0) and Semgrep to 1.186.0, the
+The SDK is the one ``uv.lock`` pins (2.1.0 or later) and Semgrep 1.186.0, the
 T-PROBE pin. The real-evaluator tests run the real Semgrep with no mock of the
 result; the fail-closed tests drive the same function with a stub evaluator.
 """
@@ -72,7 +72,7 @@ class RealEvaluatorTests(unittest.TestCase):
         self.assertEqual("1.186.0", by_fixture["held_out_positive"]["provider_version"])
 
     def test_nf24_bound_form_is_detected(self) -> None:
-        # NF24 (D12): from SDK main ``65bb58a4`` (l9-ci-sdk#178) the packaged
+        # NF24 (D12): from SDK 2.1.0 (l9-ci-sdk#178) the packaged
         # rule reports ``except Exception as error:``. A held-out positive of
         # that form is observed and passes; were the SDK to stop reporting it,
         # this would be a failed regression, never a silent pass.
