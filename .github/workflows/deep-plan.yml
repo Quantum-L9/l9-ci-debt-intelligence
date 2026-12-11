@@ -11,8 +11,9 @@
 # default-branch head changed since the last successful apply. The trigger is
 # therefore workflow_dispatch only: no schedule, no push, no pull_request.
 #
-# Semgrep/SARIF analysis is deliberately absent. It belongs to l9-analysis.yml,
-# which runs on pull requests and main. Folding it into the nightly is what
+# Semgrep/SARIF analysis is deliberately absent. It belongs to organization CI
+# (`Analyze (central Core)`, the org required workflow from Core org-ci.yml),
+# not to a repository-local caller. Folding it into the nightly is what
 # dragged checks: write and security-events: write into the nightly caller's
 # permission chain and left the whole workflow unloadable.
 name: Deep nightly

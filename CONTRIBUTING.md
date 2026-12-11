@@ -52,7 +52,7 @@ Consumer CI is the org `l9-ci-pack` (missing-only seed):
 | Biome | Always (JS/TS/JSON). Idle and green when the tree has no matching files. |
 | Python lint + `Python Test Suite` | Only when `pyproject.toml` or `requirements.txt` exists. |
 | Node typecheck + `Node Test Suite` | Only when a root `package.json` exists. |
-| L9 Analysis | Semgrep + SDK publish. Fails with `governance-pack-missing` if `.github/governance/` is absent. |
+| `Analyze (central Core)` | Organization analysis from the org required-workflow ruleset (Core `org-ci.yml`). No repository-local `l9-analysis.yml` caller (`l9-ci-core` `docs/ACTIVATION.md:150-155`). |
 | Governance caller | PR body / issue triage via `governance.yml@v1`. |
 
 Do not invent a second `biome.json` or a competing `ci.yml`. Extra Biome
