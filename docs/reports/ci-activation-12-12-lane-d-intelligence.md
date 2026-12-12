@@ -67,9 +67,15 @@ Success ratio: 0.111 (2 of the 18 attempts with a known outcome).
 
 Harvester: `python -m l9_debt_intelligence.historical <repo> <pr> --without-logs`, read-only, at f968c0a. Exit code 3 means no native events; that is a normal result, not an error. 44 of 51 PRs exited with 3.
 
-**Not harvested:**
-- l9-ci-core, Cognitive.Engine.Graphs, l9-graphiti-memory and Enrichment.Inference.Engine. This session gets REST 403 on them because a read-only attach yields git only, not the API. Widening to them needs an API-capable attach.
-- Memory: the same constraint applies.
+**Coverage gap (not harvested): l9-ci-core, Cognitive.Engine.Graphs, l9-graphiti-memory, Enrichment.Inference.Engine.**
+
+- On 2026-12-12 a read attach (`add_repo`, `access: read`) succeeded for all four, with `status: read_available`. It grants anonymous git clone and fetch only.
+- The historical harvester reads merged PRs and their CI check runs through the GitHub REST API. For all four repositories that API was refused, for example on `GET repos/Quantum-L9/<repo>/pulls?state=closed`. The refusal, verbatim:
+
+  > GitHub access to this repository is not enabled for this session. If this session has an add_repo tool (it may be a deferred tool that has to be loaded first), use it to request access to the repository you need, then retry. If add_repo answers that read access is already available and you need GitHub API or write access, call add_repo again with access:"push" to attach the repository with credentials. … (HTTP 403)
+
+- Git history alone carries no CI evidence, so nothing was harvested from these repositories.
+- Closing the gap needs an API-capable attach (`access: push`, used read-only), or the harvest run from a context that has API access to them (for example, the C1 nightly cohort runner).
 
 ## Immutable snapshot and digests (scratch)
 
