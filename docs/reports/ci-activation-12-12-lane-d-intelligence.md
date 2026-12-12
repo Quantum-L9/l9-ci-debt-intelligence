@@ -6,7 +6,7 @@ Campaign `ci-activation-12-12`, lane D (INTELLIGENCE). The run used existing too
 
 - 51 merged PRs from 2 repositories were harvested. They produced 102 admitted events and 0 quarantined.
 - The events fall into **3 recurring failure families**.
-- The existing compiler emitted **9 candidates**. Of those, **0 compiled** and **0 are promotion-eligible**. All 9 are `deferred` / `not_executable`, for the reason `fingerprint_only: no executable SDK rule backs this candidate (D22)`.
+- The existing compiler emitted **9 candidates**. Of those, **0 compiled** and **0 are promotion-eligible**. All 9 are `deferred` / `not_executable`, for the reason `fingerprint_only: no executable SDK rule backs this candidate (D22)`. Every score is also below the 3.0 compile threshold, which keeps them deferred on its own.
 - No signed pack was published (step 5 = ADVISORY). The corpus is keyed with a scratch pseudonym key, and the publish workflow's own policy forbids packing fingerprint-only candidates.
 
 ## Ranked inventory
@@ -49,11 +49,14 @@ There is one pair, families 1 and 2, both in Cursor-Governance: Jaccard 1.0 with
 | Attempts | 102 |
 | Successful | 2 |
 | Failed | 16 |
-| Unknown | 100 |
+| Validation outcome unknown (`validation_unknown_count`) | 84 |
 | Confirmed true positives | 2 |
 | Confirmed false positives | 0 |
+| False-positive disposition unknown (`unknown_count`) | 100 |
 
-Success ratio: 0.111.
+The validation outcomes partition the 102 attempts: 2 successful, 16 failed, 84 unknown. The 100 is a separate metric: attempts with no false-positive disposition, alongside the 2 confirmed true positives.
+
+Success ratio: 0.111 (2 of the 18 attempts with a known outcome).
 
 ## Harvest coverage
 
@@ -86,6 +89,14 @@ These artifacts live in session scratch. They were built with a scratch pseudony
 
 ## What would move a family to eligible
 
-The blocker is the same for all three families: the evidence is fingerprint-only. A family becomes compilable once the failing CI produces **SDK finding bundles**, which carry a canonical rule id. With those, the compiler can bind an executable SDK rule. That is an activation of an existing path (the SDK finding emitter on these repos' CI), not new code.
+Two independent blockers apply to all three families.
+
+1. **Executability.** The evidence is fingerprint-only. A family becomes executable once the failing CI produces **SDK finding bundles**, which carry a canonical rule id. With those, the compiler can bind an executable SDK rule. That is an activation of an existing path (the SDK finding emitter on these repos' CI), not new code.
+2. **Score threshold.** `compilation/scoring.py::candidate_state` sets the state from the score alone. A score below 3.0 is `deferred`, 3.0 or more is `compiled_candidate`, and 4.0 or more is `promotion_eligible`. All three families score below 3.0 (2.783, 2.783, 2.333), so an executable rule alone would still leave them deferred. To clear 3.0 the score components must change:
+   - `repair_success` is 0.556 because 84 of 102 validation outcomes are unknown.
+   - `scope_breadth` is 1.0 because each family occurs in a single repository.
+   - `effort` is 0.0 because no effort minutes are known.
+
+   The evidence that raises these components is recorded validation outcomes, recurrence across more repositories (the widened harvest still blocked on API access), and observed effort. Without it, the publish workflow's zero-eligible-candidates gate still refuses.
 
 The order of value follows the ranking above: family 1 (`make test-fast`) and family 2 (`Enforce repository verification`) in Cursor-Governance first.
