@@ -37,9 +37,14 @@ def public_key_id(public_key_base64: str) -> str:
     Mirrors `l9_debt_lsp.packs.trust.public_key_id`. See `_KEY_ID_PREFIX` for
     why this is a mirror rather than an independent choice.
     """
+    # The two failures that mean "not a base64 key", both ValueError
+    # subclasses: UnicodeEncodeError from a non-ASCII string, binascii.Error
+    # from b64decode(validate=True). Anything else -- an AttributeError for a
+    # value that is not a str -- is a caller defect and propagates rather than
+    # being reported as an invalid key.
     try:
         raw = base64.b64decode(public_key_base64.encode("ascii"), validate=True)
-    except Exception as error:  # noqa: BLE001 - re-raised as a contract error
+    except ValueError as error:
         raise SignatureVerificationError("public key is not valid base64") from error
     if len(raw) != _ED25519_PUBLIC_KEY_BYTES:
         raise SignatureVerificationError(
