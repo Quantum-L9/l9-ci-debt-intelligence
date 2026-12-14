@@ -86,6 +86,17 @@ class TestItRefusesRatherThanGuessing(unittest.TestCase):
         with self.assertRaises(SignatureVerificationError):
             public_key_id("not base64!!")
 
+    def test_a_non_ascii_key_is_refused(self) -> None:
+        with self.assertRaises(SignatureVerificationError):
+            public_key_id("clé")
+
+    def test_a_value_that_is_not_a_string_is_a_caller_defect(self) -> None:
+        """D1 (CICV-B2): only the decode failures mean "invalid key". A
+        non-str argument used to be reported as invalid base64; it now
+        surfaces as the type error it is."""
+        with self.assertRaises(AttributeError):
+            public_key_id(None)  # type: ignore[arg-type]
+
     def test_a_wrong_length_key_is_refused(self) -> None:
         """A 31-byte value is valid base64 and not an Ed25519 key."""
         with self.assertRaises(SignatureVerificationError):
