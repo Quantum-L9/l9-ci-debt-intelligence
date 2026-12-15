@@ -241,6 +241,61 @@ true`. The workflow enforces a previous manifest only when the channel is not
 `experimental`, and `sign-defense-pack` signs without one. A first
 publication has no predecessor. Not changed here (contract owner decision).
 
+### D6 — diagnosed (campaign CI-CONVERGENCE-2026-12-13, WP3): run 48408146939 stopped on an evidence-free corpus, not on a workflow defect
+
+Run `48408146939` (`workflow_dispatch` on `main` @ `7e409f4`,
+`snapshot_release_tag=snapshot-293b0783f1f1`) failed in "Compile and verify
+candidates". `compile-candidates` and `verify-compilation` both returned 0.
+The step then printed `no promotion-eligible candidate: the pack would be
+empty` and exited 1. That is the D5 guard working as designed.
+
+Evidence. Run artifact `defense-pack-evidence-48408146939`, re-derived
+locally at `5ccefb5`:
+
+| Item | Value |
+|---|---|
+| staged asset | draft `snapshot-293b0783f1f1` `snapshot.tar.gz` `sha256:4f75b55db82e3cd6e425651672f7ce0d5f65012c88cfad37ed7db064fbb0d49c` (release digest matches the download) |
+| snapshot | `cs_293b0783f1f1…`; `verify-snapshot` `valid`; `deterministic_output_hash da404e16…` (CI and local agree) |
+| partitions | 1: `event_class=verification_outcome`, `producer_id=Quantum-L9/l9-ci-debt-resolver`, 56 records |
+| learning columns, all 56 rows | `canonical_rule_id` null; `validation_outcome` `unknown`; `remediation_class` and `false_positive_disposition` null; 56 distinct `recurrence_fingerprint`; 2 pseudonymous scopes; producer limitation "no resolution was attempted" |
+| analysis | `ar_2232d581…`, `valid`, `21a30126…` (CI and local agree) |
+| compilation | 56 candidates, every one `ast_grep`, `score 0.35`, `state deferred`; `compiled_candidate_count 0`, `promotion_eligible_count 0` |
+
+Why 0.35 is the ceiling (`compilation/scoring.py:17-21`, `:50-51`, `:66`):
+- With one occurrence and one scope per fingerprint, recurrence is `0.5 ×
+  0.30` and scope breadth is `1.0 × 0.20`.
+- Effort, repair success and false-positive safety are 0, because their
+  inputs are null.
+- `candidate_state` requires `>= 4.0` for `promotion_eligible`.
+- These are the 0.35 ceiling and 4.0 threshold that `ingestion/learning.py:19`
+  already names.
+
+Resolver evidence is fingerprint-only, so it is never executable or packed
+(D22, Q2), however much of it is ingested.
+
+Root cause: the production corpus contains no evidence for the one packable
+rule. There are no ingested SDK finding bundles carrying
+`L9-PYTHON-BROAD-EXCEPT` and no historical repair episodes. The local witness
+reached 4.25 only with both (Evidence, hop 4).
+
+No code in this repository or in `l9-ci-debt-lsp` is at fault. The threshold
+is unchanged. The guard is kept: it is what refused to sign an empty pack.
+
+At `5ccefb5` (intelligence) and `c6e1060` (LSP), the existing witnesses pass
+for hops 4–8 against the fixture corpus:
+- intelligence `tests/compilation/test_reference_pipeline.py` and
+  `tests/publication`: 53 passed;
+- LSP `tests/witness`, `tests/analysis/test_semgrep_reference.py` and
+  `tests/runtime/test_publish_over_jsonrpc.py`: 28 passed.
+
+The LSP witness builds its wheel with `python -m pip wheel`, so the
+interpreter needs `pip`, as `editor-witness.yml` installs it. A uv-created
+venv has none.
+
+Unblocker: the operator ingests SDK finding bundles and historical repair
+episodes into the C1 corpus, then repeats runbook steps 1–2 for a new
+snapshot. A re-dispatch (step 4) is a publication and waits for the CTO.
+
 ### B1 — CTO-BLOCKER: production hops need C1 and the operator key
 
 Owner: operator.
