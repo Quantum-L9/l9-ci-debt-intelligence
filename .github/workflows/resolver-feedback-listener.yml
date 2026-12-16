@@ -10,12 +10,12 @@
 # Pin the called workflow to the resolver commit that introduced it (the merge
 # SHA of the reusable-workflow PR). Bump the pin deliberately.
 #
-# af24165e is Resolver main's merge of #101 (RES-REF-ADVANCE-2): RESOLVER_REF
-# f0992088, the failed attempt pinned (#94), the run's own nightly bundle looked
-# up first (#94) and each bundle bound to its own subject (#97). It is the
-# revision Core's own feedback caller runs (l9-ci-core
-# .github/workflows/core-nightly-feedback.yml), with the same inputs and the
-# same two required secrets as the a0c000ca it replaces.
+# 9a45cb66 is Resolver main's merge of #114: RESOLVER_REF dfe813bc (the merge
+# of #113, CI-B05: Core tool defects attributed to Core from the Analyze
+# receipt, carrying #105/#106/#107/#111 and everything f0992088 carried). It is
+# the revision Core's own feedback caller runs (l9-ci-core
+# .github/workflows/core-nightly-feedback.yml, moved together, MC-A447), with
+# the same inputs and the same two required secrets as the af24165e it replaces.
 name: RESOLVER Feedback Listener
 on:
   workflow_run:
@@ -38,7 +38,7 @@ permissions:
 jobs:
   feedback:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@af24165e6c89b822f80763751109040fe893bc20
+    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@9a45cb6672b28034db46c21006995b523b52f660
     with:
       run-id: ${{ github.event.workflow_run.id }}
       attempt-number: ${{ github.event.workflow_run.run_attempt }}
