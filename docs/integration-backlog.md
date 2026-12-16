@@ -28,9 +28,17 @@ visible; refusing means a declaration cannot be mistaken for a live channel.
 |---|---|---|
 | `Quantum-L9/l9-ci-sdk` | `l9.finding-bundle/v1` | `static_finding` |
 | `Quantum-L9/l9-ci-debt-resolver` | `l9.intelligence-feedback-event/v1` | `verification_outcome` |
+| `Quantum-L9/l9-ci-debt-lsp` | `l9.telemetry-event/v1` | `editor_diagnostic_outcome`, `false_positive_disposition` |
 
 These are the production-compatible corpus inputs. Every learning metric,
 candidate rule, and defense pack downstream derives from them.
+
+The LSP row follows `.l9/producer-compatibility.json`: the LSP emits
+`l9.telemetry-event/v1` through `POST /api/v1/events`, and the
+`l9.editor-outcome-event/v1` contract it was once listed under was never
+shipped and is retired (`tests/contracts/test_producer_status.py`). Delivery is
+still off by default on the LSP side and needs the ingress token and a
+published pack before events carry pack attribution.
 
 ### How the resolver seam is wired
 
@@ -142,7 +150,6 @@ repositories and must not be treated as production-compatible inputs.
 |---|---|---|
 | `Quantum-L9/l9-ci-core` | `l9.core-gate-event/v1` | `l9-ci-core` does not emit the contract. It orchestrates `l9-ci-sdk` and routes artifacts to CI storage; it has no corpus emitter. |
 | `Quantum-L9/l9-pr-repair` | `l9.repair-learning-packet/v1` | `l9-pr-repair` does not emit the contract, and in v0.1 it is a standalone PR assistant outside the debt pipeline entirely. |
-| `Quantum-L9/l9-ci-debt-lsp` | `l9.editor-outcome-event/v1` | The LSP does not emit the contract. Its real seam is consuming defense packs, not producing corpus events. |
 
 ## Closing an entry
 
