@@ -21,3 +21,12 @@ bindings:
     lock: uv.lock
     package: l9-ci
     refresh: "uv add --optional dev --raw --no-sync \"{package} @ git+https://github.com/Quantum-L9/l9-ci-sdk@v{version} ; python_version >= '3.12'\""
+    # An SDK move can change the frozen LSP pack identity
+    # (tests/compilation/test_frozen_lsp_pack_lineage.py), which PR CI does not
+    # run on a pyproject.toml/uv.lock-only change. Phase 5 runs that test against
+    # the real SDK; the engine merges only once Phase 5 is green on the
+    # proposal's live head (Core converge._proof_refusal). The engine does not
+    # dispatch it: run it on the binding branch with workflow_dispatch.
+    proof: .github/workflows/phase-5-compilation.yml
+    policy:
+      requires_proof: true
