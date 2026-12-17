@@ -30,3 +30,26 @@ bindings:
     proof: .github/workflows/phase-5-compilation.yml
     policy:
       requires_proof: true
+  - id: resolver-feedback
+    description: >-
+      The l9-ci-debt-resolver feedback workflow resolver-feedback-listener.yml
+      calls (CI-MESH, campaign cg-drain-12-16). The uses: ref and the
+      resolver_revision input move together, following resolver main's
+      observed head; l9-ci-core .l9/binding-defaults.yaml workflow_refs admits
+      the edge. The proof is the repository's pull-request suite, which holds
+      the pair equal (tests/architecture/test_resolver_feedback_listener.py).
+    producer: Quantum-L9/l9-ci-debt-resolver
+    channel: v0
+    class: workflow-ref
+    file: .github/workflows/resolver-feedback-listener.yml
+    call:
+      job: feedback
+      workflow: .github/workflows/resolver-feedback.yml
+      input: resolver_revision
+    version_source:
+      kind: producer-head
+      branch: main
+    proof: .github/workflows/l9-lint-test.yml
+    policy:
+      auto_merge: true
+      requires_proof: true
