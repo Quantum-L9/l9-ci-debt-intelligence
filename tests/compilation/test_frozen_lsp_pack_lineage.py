@@ -34,8 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from l9_debt_intelligence.historical.bootstrap import repository_root
-from l9_debt_intelligence.publication.assembler import assemble_pack
-from tests.compilation import test_reference_pipeline as pipeline
+from tests.compilation.frozen_sdk_pin import build_frozen_pack
 
 ROOT = repository_root()
 
@@ -78,15 +77,16 @@ class FrozenLspPackLineageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._directory = tempfile.TemporaryDirectory()
-        cls.workspace = Path(cls._directory.name)
-        compilation = pipeline._compile(cls.workspace, repairs=True)
-        cls.build = assemble_pack(
-            compilation_path=compilation,
-            output_root=cls.workspace / "packs",
-            version=FROZEN["pack_version"],
-            taxonomy_version="1.0.0",
-            sdk_contract_version="l9.integration-contract/v1",
-            compatibility_path=ROOT / ".l9/default-compatibility.json",
+        cls.workspace = Path(cls._directory.name) / "workspace"
+        cls.workspace.mkdir()
+        # The frozen identities bind the SDK the pack was recorded under, so the
+        # pack is rebuilt under that recorded pin (frozen_sdk_pin), never under
+        # whatever SDK this suite locks. A build failure raises: never a skip.
+        cls.build = build_frozen_pack(
+            ROOT,
+            Path(cls._directory.name) / "recorded-environment",
+            cls.workspace,
+            FROZEN["pack_version"],
         )
         cls.pack = _json(Path(cls.build["pack_path"]) / "defense-pack.json")
 
