@@ -7,6 +7,7 @@ on:
       - "src/l9_debt_intelligence/compilation/**"
       - "src/l9_debt_intelligence/cli.py"
       - "tests/compilation/**"
+      - "tests/fixtures/frozen-sdk-pin/**"
       - "tests/architecture/**"
   push:
     branches:
@@ -17,6 +18,7 @@ on:
       - "src/l9_debt_intelligence/compilation/**"
       - "src/l9_debt_intelligence/cli.py"
       - "tests/compilation/**"
+      - "tests/fixtures/frozen-sdk-pin/**"
       - "tests/architecture/**"
   workflow_dispatch:
 permissions:
