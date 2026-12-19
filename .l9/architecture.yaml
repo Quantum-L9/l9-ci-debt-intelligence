@@ -37,6 +37,7 @@ owns:
   - retraction events
   - producer lineage
   - explicit unknown representation
+  - incident candidate and review contracts (ADR-INTEL-034)
 does_not_own:
   - SDK evidence schema
   - SDK finding schema

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/consumers/incident-observation/v1",
+  "title": "L9 Intelligence consumer view of l9.incident-observation/v1",
+  "description": "Intelligence-owned compatibility subset of the Resolver's incident observation contract. Quantum-L9/l9-ci-debt-resolver remains the sole authority for l9.incident-observation/v1 (schemas/resolver/incident-observation.schema.json, ADR-RESOLVER-031); this document declares only what candidate grouping reads. It is deliberately not a copy: unknown properties are permitted so an additive producer extension does not break grouping. The HMAC check in l9_debt_intelligence.incident still covers every field the producer sent. Observations are never corpus records and are not producer-compatibility contracts (ADR-INTEL-034).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "repo",
+    "expires",
+    "snapshot",
+    "request",
+    "evidence",
+    "symptom",
+    "mac"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "l9.incident-observation/v1"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^repository_[a-f0-9]{64}$"
+    },
+    "expires": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snapshot": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "request": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "evidence": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "symptom": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "mac": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}
