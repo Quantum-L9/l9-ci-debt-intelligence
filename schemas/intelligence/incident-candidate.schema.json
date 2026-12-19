@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/incident-candidate/v1",
+  "title": "L9 Intelligence Incident Candidate",
+  "description": "A candidate shared incident: authenticated observations from at least two distinct repositories that carry the same symptom digest. Quantum-L9/l9-ci-debt-intelligence owns this contract (ADR-INTEL-034). A candidate is a proposal for human review, never a diagnosis, and is never admitted to the corpus. Members are l9.incident-observation/v1 rows (owned by Quantum-L9/l9-ci-debt-resolver, ADR-RESOLVER-031) with the HMAC removed after verification.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "symptom", "members"],
+  "properties": {
+    "schema_version": {
+      "const": "l9.incident-candidate/v1"
+    },
+    "symptom": {
+      "$ref": "#/$defs/digest"
+    },
+    "members": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "$ref": "#/$defs/member"
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "member": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "repo",
+        "expires",
+        "snapshot",
+        "request",
+        "evidence",
+        "symptom"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "l9.incident-observation/v1"
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^repository_[a-f0-9]{64}$"
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/digest"
+        },
+        "request": {
+          "$ref": "#/$defs/digest"
+        },
+        "evidence": {
+          "$ref": "#/$defs/digest"
+        },
+        "symptom": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  }
+}

@@ -27,6 +27,10 @@ intelligence_owns:
     - candidate prevention rules
     - immutable defense packs
     - publication manifests
+  incident_grouping:
+    - incident candidate contract (l9.incident-candidate/v1, ADR-INTEL-034)
+    - incident review contract (l9.incident-review/v1, ADR-INTEL-034)
+    - incident observation consumer view (resolver owns l9.incident-observation/v1)
 federated_from_sdk:
   - source-location
   - evidence
