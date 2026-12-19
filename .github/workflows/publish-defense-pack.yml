@@ -169,6 +169,26 @@ jobs:
             echo "no promotion-eligible candidate: the pack would be empty" >&2
             exit 1
           fi
+          # The assembler packs a candidate only when it is promotion-eligible
+          # AND executable (publication/assembler.py), so count that set here.
+          packable="$(
+            jq -ern \
+              --slurpfile catalog "${compilation_path}/candidates.json" \
+              --slurpfile executability "${compilation_path}/executability.json" \
+              '[$executability[0].candidates[]?
+                | select(.status == "executable")
+                | .candidate_id] as $executable
+              | [$catalog[0].candidates[]?
+                | select(.state == "promotion_eligible")
+                | select(.candidate_id as $id | any($executable[]; . == $id))]
+              | length'
+          )"
+          if [[ "${packable}" -eq 0 ]]; then
+            echo "no promotion-eligible executable candidate" \
+              "(${eligible} eligible, none executable):" \
+              "the pack would be empty" >&2
+            exit 1
+          fi
           echo "path=${compilation_path}" >> "${GITHUB_OUTPUT}"
       - name: Restore signing key
         env:

@@ -14,11 +14,20 @@ ever runs it; these tests are the only check on its structure.
 * Release. ``gh release create --verify-tag`` aborts when the tag does not
   already exist, and nothing creates ``defense-v<version>`` beforehand, so
   the last step could never succeed.
+* Empty-pack guard. The assembler packs a candidate only when it is
+  promotion-eligible and executable. A guard that counted eligibility alone
+  let an eligible, non-executable compilation reach the signing key before
+  assembly refused it.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -58,6 +67,62 @@ def _steps() -> list[dict[str, Any]]:
 def _step(name: str) -> dict[str, Any]:
     [step] = [item for item in _steps() if item.get("name") == name]
     return step
+
+
+def _packable_guard() -> str:
+    """The shell lines of the eligible-and-executable guard, verbatim."""
+    script = _step("Compile and verify candidates")["run"]
+    start = script.index('packable="$(')
+    end = script.index('echo "path=${compilation_path}"')
+    guard: str = script[start:end]
+    return guard
+
+
+def _run_packable_guard(
+    states: dict[str, str],
+    statuses: dict[str, str] | None,
+) -> subprocess.CompletedProcess[str]:
+    """Run the guard on a compilation with these candidate states and statuses.
+
+    ``statuses`` of ``None`` leaves ``executability.json`` out altogether.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "candidates.json").write_text(
+            json.dumps(
+                {
+                    "candidates": [
+                        {"candidate_id": candidate_id, "state": state}
+                        for candidate_id, state in states.items()
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        if statuses is not None:
+            (root / "executability.json").write_text(
+                json.dumps(
+                    {
+                        "candidates": [
+                            {"candidate_id": candidate_id, "status": status}
+                            for candidate_id, status in statuses.items()
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+        eligible = sum(state == "promotion_eligible" for state in states.values())
+        return subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + _packable_guard()],
+            env={
+                "PATH": os.environ["PATH"],
+                "compilation_path": str(root),
+                "eligible": str(eligible),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
 
 class PublishWorkflowSnapshotTransportTests(unittest.TestCase):
@@ -113,6 +178,100 @@ class PublishWorkflowSnapshotTransportTests(unittest.TestCase):
         script = _step("Compile and verify candidates")["run"]
         self.assertIn("promotion_eligible_count", script)
         self.assertIn('if [[ "${eligible}" -eq 0 ]]', script)
+
+    def test_the_guard_counts_what_the_assembler_packs(self) -> None:
+        """Same predicate and field names as ``publication/assembler.py``."""
+        script = _step("Compile and verify candidates")["run"]
+        guard = _packable_guard()
+        for expected in (
+            '"${compilation_path}/candidates.json"',
+            '"${compilation_path}/executability.json"',
+            'select(.state == "promotion_eligible")',
+            'select(.status == "executable")',
+            ".candidate_id",
+            'if [[ "${packable}" -eq 0 ]]',
+            "no promotion-eligible executable candidate",
+            "exit 1",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, guard)
+        assembler = (
+            REPO / "src/l9_debt_intelligence/publication/assembler.py"
+        ).read_text(encoding="utf-8")
+        for shared in (
+            '"promotion_eligible"',
+            '"executable"',
+            '"executability.json"',
+            '"candidates.json"',
+        ):
+            with self.subTest(shared=shared):
+                self.assertIn(shared, assembler)
+        # The guard runs after verification and before the step publishes its
+        # output, so a refused compilation never reaches the signing key.
+        self.assertLess(
+            script.index("l9-intelligence verify-compilation"),
+            script.index('packable="$('),
+        )
+        names = [step.get("name") for step in _steps()]
+        self.assertLess(
+            names.index("Compile and verify candidates"),
+            names.index("Restore signing key"),
+        )
+
+    # The guard is shell and jq, the tools the hosted runner executes it with.
+    # A machine with neither cannot run it; a Python re-implementation would
+    # test the copy, not the workflow. The text assertions above still run.
+    @unittest.skipUnless(
+        shutil.which("bash") and shutil.which("jq"),
+        "the workflow guard is bash + jq; neither can be substituted",
+    )
+    def test_an_eligible_non_executable_compilation_stops_before_signing(
+        self,
+    ) -> None:
+        eligible, candidate = "promotion_eligible", "candidate"
+        cases: tuple[tuple[str, dict[str, str], dict[str, str] | None, bool], ...] = (
+            (
+                "eligible and executable",
+                {"a": eligible, "b": candidate},
+                {"a": "executable", "b": "not_executable"},
+                True,
+            ),
+            (
+                "eligible but not executable",
+                {"a": eligible},
+                {"a": "not_executable"},
+                False,
+            ),
+            (
+                "executable but not eligible",
+                {"a": candidate},
+                {"a": "executable"},
+                False,
+            ),
+            (
+                "eligible and executable are different candidates",
+                {"a": eligible, "b": candidate},
+                {"a": "not_executable", "b": "executable"},
+                False,
+            ),
+            ("eligible with no executability row", {"a": eligible}, {}, False),
+            ("executability.json is missing", {"a": eligible}, None, False),
+        )
+        for name, states, statuses, passes in cases:
+            with self.subTest(case=name):
+                result = _run_packable_guard(states, statuses)
+                if passes:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+        refused = _run_packable_guard({"a": eligible}, {"a": "not_executable"})
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(
+            "no promotion-eligible executable candidate (1 eligible, none "
+            "executable): the pack would be empty",
+            refused.stderr,
+        )
 
     def test_semgrep_is_pinned_and_isolated(self) -> None:
         self.assertEqual(
