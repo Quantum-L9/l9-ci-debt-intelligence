@@ -23,6 +23,9 @@ from .effectiveness.outcomes import (
 from .effectiveness.storage import OutcomeStore
 from .effectiveness.validation import OutcomeValidator
 from .effectiveness.verify import verify_effectiveness_report
+from .incident import CANDIDATE_SCHEMA, IncidentContractError
+from .incident import candidates as incident_candidates
+from .incident import validate as validate_incident_document
 from .ingestion.http_ingress import (
     DEFAULT_MAX_BODY_BYTES,
     DEFAULT_PATH,
@@ -50,8 +53,23 @@ def repository_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _required_key(variable: str) -> bytes:
-    """Read one pseudonymisation key from the environment, or fail closed.
+_PSEUDONYM_KEY_PURPOSE = (
+    "must be set to ingest an SDK finding bundle; it keys "
+    "the repository pseudonym and path tokens, and must be the same "
+    "key used for every other producer or the corpus partitions by "
+    "producer"
+)
+_OBSERVATION_KEY_PURPOSE = (
+    "must be set to group incident observations; it is the shared observation "
+    "key that authenticates each l9.incident-observation/v1 row (ADR-INTEL-034)"
+)
+
+#: Result envelope of `group-incident-candidates`. Not a corpus contract.
+INCIDENT_GROUPING_RESULT = "l9.incident-candidate-grouping-result/v1"
+
+
+def _required_key(variable: str, purpose: str = _PSEUDONYM_KEY_PURPOSE) -> bytes:
+    """Read one key from the environment, or fail closed.
 
     Environment rather than a flag: a key on the command line lands in shell
     history and in every process listing on the host.
@@ -64,16 +82,30 @@ def _required_key(variable: str) -> bytes:
     """
     raw = os.environ.get(variable, "")
     if not raw:
-        raise ValueError(
-            f"{variable} must be set to ingest an SDK finding bundle; it keys "
-            "the repository pseudonym and path tokens, and must be the same "
-            "key used for every other producer or the corpus partitions by "
-            "producer"
-        )
+        raise ValueError(f"{variable} {purpose}")
     key = raw.encode("utf-8")
     if len(key) < 32:
         raise ValueError(f"{variable} must be at least 32 bytes")
     return key
+
+
+def _read_observations(paths: Sequence[Path]) -> list[dict[str, str]]:
+    """Read observation rows; each file holds one row or an array of rows.
+
+    Only the JSON shape is checked here. Contract, integrity and expiry are
+    decided by `l9_debt_intelligence.incident.candidates`.
+    """
+    rows: list[dict[str, str]] = []
+    for path in paths:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        items = loaded if isinstance(loaded, list) else [loaded]
+        for item in items:
+            if not isinstance(item, dict):
+                raise IncidentContractError(
+                    f"{path.name}: an observation must be a JSON object"
+                )
+            rows.append(item)
+    return rows
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -549,6 +581,22 @@ def build_parser() -> argparse.ArgumentParser:
         / "schemas/intelligence/effectiveness-outcome.schema.json",
     )
     materialize.add_argument("--output", type=Path)
+    incident_grouping = commands.add_parser(
+        "group-incident-candidates",
+        help=(
+            "Group authenticated l9.incident-observation/v1 rows into "
+            "l9.incident-candidate/v1 proposals. Offline and read-only: no "
+            "corpus input, no review, no diagnosis. The observation key is "
+            "read from L9_INTELLIGENCE_INCIDENT_OBSERVATION_KEY."
+        ),
+    )
+    incident_grouping.add_argument(
+        "observations",
+        type=Path,
+        nargs="+",
+        help="JSON files holding one observation object or an array of them.",
+    )
+    incident_grouping.add_argument("--output", type=Path)
     return parser
 
 
@@ -825,6 +873,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "status": "aligned" if aligned else "misaligned",
             }
             exit_code = 0 if aligned else 3
+        elif arguments.command == "group-incident-candidates":
+            # Key first, from the environment only, so a missing key stops the
+            # command before any observation file is read.
+            observation_key = _required_key(
+                "L9_INTELLIGENCE_INCIDENT_OBSERVATION_KEY",
+                _OBSERVATION_KEY_PURPOSE,
+            )
+            observations = _read_observations(arguments.observations)
+            grouped = incident_candidates(observations, observation_key=observation_key)
+            for candidate in grouped:
+                validate_incident_document(candidate, CANDIDATE_SCHEMA)
+            document = {
+                "schema_version": INCIDENT_GROUPING_RESULT,
+                "observation_count": len(observations),
+                "candidate_count": len(grouped),
+                "candidates": grouped,
+            }
+            exit_code = 0
         elif arguments.command == "compare-effectiveness":
             document = compare_reports(
                 baseline_path=arguments.baseline,
