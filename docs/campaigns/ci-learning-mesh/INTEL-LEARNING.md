@@ -60,6 +60,14 @@ record, because the stored payload carried the SDK's `generated_at`. Decision
 S1 kept it out only by an operator choosing one bundle per revision. Fixed on
 branch `agent/claude-intel/intel-learning-u0` (separate PR; see U1 below).
 
+Defect found (X02 negative witness): a bundle with a provider failure was
+quarantined whole. The failure's `message`, `diagnostics` and `report_path`
+carry runner paths, so `assess_redaction` refused the envelope as
+`sensitive_content` and every finding the scan did report was lost. Separately,
+a scan with `partial`, `skipped`, `unsupported` or `failed` coverage was stored
+exactly like a complete one, so an absent finding read as an absent defect.
+Fixed in work package 7.
+
 ### Learning and scoring (U4)
 
 | Seam | State |
@@ -86,12 +94,19 @@ branch `agent/claude-intel/intel-learning-u0` (separate PR; see U1 below).
 
 | # | Work package | PR | State |
 |---|---|---|---|
-| 1 | U4: add `L9-PYTHON-WRITABLE-FILE-MODE` to the regression mapping with positive, symbolic positive, fixed negative and decoy witnesses, executed on the real SDK; prove thin evidence cannot admit it | this PR | done |
+| 1 | U4: add `L9-PYTHON-WRITABLE-FILE-MODE` to the regression mapping with positive, symbolic positive, fixed negative and decoy witnesses, executed on the real SDK; prove thin evidence cannot admit it | #185 | merged |
 | 2 | U1/X02: a rescan of an unchanged revision is a duplicate delivery | branch `intel-learning-u0` | waiting on a CTO-QUESTION: it moves the LSP test-only frozen pack lineage |
 | 3 | U4/X07: EF-2c consumer side, so a Resolver outcome carrying a canonical rule joins that rule's bucket | — | waiting on REPAIR-LOOP (Resolver schema owner) |
 | 4 | U4/X07: EF-2a, so attributable verified outcomes reach the scorer through the existing `rule-effectiveness` input | — | after 3, so the inputs it adds are canonical |
 | 5 | U1: the scheduled intake of Core `l9-semgrep-*` bundles through the existing single-writer CLI | — | needs a C1 deploy: founder approval |
 | 6 | U5: snapshot → publish on the experimental channel, channel readback, retirement and rollback witnesses | — | needs C1 evidence (5), then the protected environment: founder approval |
+| 7 | U1/X02: an incomplete SDK scan is a record limitation, built from enumerated fields only; a provider failure's free text is redacted instead of quarantining the bundle; complete scans keep their exact payload and identity | this PR | done |
+
+Further mappings wait on evidence, not on code. Beyond the rows in the mapping
+table below, per-rule recurrence in the real Core cohort is UNKNOWN to this
+lane. The Core analyze receipts this session can read carry no findings, and
+REST on Core's Actions returns 403. Mapping a class with no observed
+recurrence would be the rule quota the mandate forbids.
 
 ## Mapping decision (work package 1)
 
