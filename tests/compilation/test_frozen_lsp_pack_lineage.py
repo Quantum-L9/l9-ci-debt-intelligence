@@ -38,30 +38,33 @@ from tests.compilation.frozen_sdk_pin import build_frozen_pack
 
 ROOT = repository_root()
 
-#: Recorded in l9-ci-debt-lsp tests/fixtures/packs/test-only-frozen/PROVENANCE.json.
+#: The identities l9-ci-debt-lsp records in
+#: tests/fixtures/packs/test-only-frozen/PROVENANCE.json once re-recorded for the
+#: rescan-identity change (CTO answer Q1, 2026-12-21). Until that lane lands, the
+#: LSP fixture still carries the previous pack, pack_969fc9d1.
 FROZEN = {
-    "pack_id": "pack_969fc9d1609275eb4962f4d5cc0a766642d97d9b87fef256aeaaf6c3c3ca4cdb",
+    "pack_id": "pack_a19715149c8d56fec930e3ec099b3b100b47c3cad74181aa5cb82ed518b90d66",
     "pack_version": "0.1.0-testonly.1",
     "archive_sha256": (
-        "43a2c5b83cf607f005d9e77d8ffcf47932428c64fa5ad765b8814d84608d8943"
+        "21aac572ba07d267be53ef7abd625a353131130cc56f5899e905258b35fbf82e"
     ),
     "corpus_snapshot": (
-        "cs_9c1b3f374e43da59def585c7ed44fac47edda10fc55a1187028dbe6425ec0ad3"
+        "cs_f040bca54c1e2b81dc7863de369a0bc1e6fd9f061879db0f6e75becbb1082cad"
     ),
     "analysis_run": (
-        "ar_b5b24c39bc1098fb6f6f3cb81f5055aa83abce37606e0fa5e32353e6202e07d2"
+        "ar_85aa297a646d4b2d638fca6c0794059f27629f9ee6f043dbd0812cdf48ee1e03"
     ),
     "compilation_id": (
-        "compile_57d78ad3d7629bb933eebf14a8c549905453d7c0b431fa2972c488d658907887"
+        "compile_c31198a4b39b64e99ae47207ab835c63a29011c5a5d44337a533084679aaec1f"
     ),
     "candidate_id": (
-        "candidate_f6c73a6625bda678dd3ac8580aaaeb0678a457efd2ccd6b1b018c111e485f2c1"
+        "candidate_743f81044d1c5cf9f27a8ea435d448fb75b64c9c64daa52d2f386aaaef7ba6c6"
     ),
     "recurrence_fingerprint": (
         "8da555ff79785fa0e61e733819afd16c7110f0308a3b159ea0a7d52e73965cd6"
     ),
     "corpus_record": (
-        "cr_1e75b9bffdb735d1983f5032f7a44738ab7bc98de4b729608508ef5a5bd3b4c4"
+        "cr_acf3819c7870593a8ede657013e2bc1a14cc7d9c51dd4c37049a3b2d9c6ed5fd"
     ),
 }
 RULE = "L9-PYTHON-BROAD-EXCEPT"
