@@ -30,6 +30,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   publication-contract:
+    # L6 / TEST-NIGHTLY (2026-12-21): Core's nightly full suite runs every test;
+    # this job runs on dispatch and a pull request into another base.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
