@@ -44,6 +44,7 @@ corpus.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -61,6 +62,71 @@ PRODUCER_CONTRACT = "l9.finding-bundle/v1"
 SDK_CONTRACT = "l9.integration-contract/v1"
 EVENT_CLASS = "static_finding"
 REDACTION_STATUS = "intelligence_redacted"
+
+#: Coverage statuses the SDK enumerates (l9-ci-sdk
+#: ``l9_ci/schemas/v1/coverage.schema.json``); every one but ``complete`` means
+#: part of the tree was not analysed by that provider.
+_INCOMPLETE_COVERAGE = frozenset({"partial", "skipped", "unsupported", "failed"})
+
+#: Provider and failure identifiers are copied only when they are short opaque
+#: tokens. Anything else is replaced, never quoted: producer text can hold paths.
+_OPAQUE_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+
+#: Free-text fields of an SDK provider failure (l9-ci-sdk
+#: ``provider-failure.schema.json``); they can name files and never leave the
+#: adapter.
+_FAILURE_FREE_TEXT = ("message", "diagnostics", "report_path")
+
+
+def _token(value: Any) -> str:
+    return value if isinstance(value, str) and _OPAQUE_TOKEN.match(value) else "unnamed"
+
+
+def _count(value: Any) -> str:
+    is_count = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return str(value) if is_count else "unknown"
+
+
+def scan_completeness_limitations(document: Mapping[str, Any]) -> list[str]:
+    """Record limitations for an SDK scan that did not analyse the whole tree.
+
+    Built from the SDK's enumerated fields only (provider id, coverage status,
+    file counts, failure type and flags). The producer's free text --
+    ``coverage[].limitations``, ``provider_failures[].message``,
+    ``diagnostics`` and ``report_path`` -- is never copied: it can name paths.
+    The findings a partial scan reported stay evidence; what it could not see
+    is marked Unknown rather than read as clean (L9-UNKNOWN-001).
+    """
+    limitations: list[str] = []
+    coverage = document.get("coverage")
+    entries = coverage if isinstance(coverage, list) else []
+    if not entries:
+        limitations.append(
+            "scan coverage not reported: an absent finding is not evidence of absence"
+        )
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        status = entry.get("status")
+        if status in _INCOMPLETE_COVERAGE:
+            limitations.append(
+                f"scan coverage {status}: provider {_token(entry.get('provider_id'))} "
+                f"analysed {_count(entry.get('files_analyzed'))} of "
+                f"{_count(entry.get('files_considered'))} files; an absent "
+                "finding is not evidence of absence"
+            )
+    failures = document.get("provider_failures")
+    for failure in failures if isinstance(failures, list) else []:
+        if not isinstance(failure, Mapping):
+            continue
+        limitations.append(
+            f"provider failure: {_token(failure.get('provider_id'))} "
+            f"{_token(failure.get('failure_type'))} "
+            f"(fatal={failure.get('fatal') is True}, "
+            f"required={failure.get('required') is True})"
+        )
+    return limitations
+
 
 DEFAULT_CONSUMER_SCHEMA = (
     Path(__file__).resolve().parents[3]
@@ -148,6 +214,25 @@ class SdkFindingBundleAdapter:
                 # same value in clear once per record.
                 _hash_in_place(item, "snapshot_id")
 
+        # Provider failures and coverage entries carry producer free text: a
+        # failure's message, diagnostics and report path, and a coverage
+        # entry's limitations. In a real run these name files, often by
+        # absolute runner path, and an absolute path made ingestion quarantine
+        # the whole bundle as sensitive content, losing every finding it held.
+        # Relative paths would pass redaction and leak instead
+        # (`test_intelligence_redaction_still_misses_relative_source_paths`).
+        # The free text is dropped, like `repository_root`; the enumerated
+        # fields stay, and `scan_completeness_limitations` records the gap.
+        for failure in redacted.get("provider_failures", []):
+            if isinstance(failure, dict):
+                for field in _FAILURE_FREE_TEXT:
+                    failure.pop(field, None)
+        for entry in redacted.get("coverage", []):
+            # Only text is removed: an empty list holds nothing to redact, and
+            # leaving it keeps the record identity of every complete scan.
+            if isinstance(entry, dict) and entry.get("limitations"):
+                entry.pop("limitations")
+
         snapshot = redacted.get("snapshot")
         if isinstance(snapshot, dict):
             # The revision is replaced rather than dropped: downstream needs to
@@ -203,6 +288,18 @@ class SdkFindingBundleAdapter:
         # redaction would make it depend on this adapter's key material.
         producer_event_hash = sha256_document(native)
 
+        # `generated_at` is the producer's emit time. It is carried once, on the
+        # envelope as `event_time`, and kept out of the stored payload: the
+        # payload hash is the corpus record identity, and Core's nightly sink
+        # rescans unchanged heads every night. With the emit time inside it,
+        # each rescan of the same tree became a new record and the nightly
+        # cadence was counted as recurrence. Without it a rescan is a duplicate
+        # delivery: one record, one more ledger observation (ADR-INTEL-006;
+        # AGENTS.md INTEL-P1 "Never include arrival time in corpus record
+        # identity"). A bundle that found something different, or scanned a
+        # different revision, still hashes differently.
+        redacted.pop("generated_at", None)
+
         return {
             "schema_version": "l9.corpus-event/v1",
             "producer_id": PRODUCER_ID,
@@ -213,7 +310,8 @@ class SdkFindingBundleAdapter:
             "event_time": str(native["generated_at"]),
             "snapshot_or_run_id": snapshot_id,
             "redaction_status": REDACTION_STATUS,
-            "limitations": [str(item) for item in native.get("limitations", [])],
+            "limitations": [str(item) for item in native.get("limitations", [])]
+            + scan_completeness_limitations(native),
             "unknowns": [],
             "lineage": {
                 "producer_event_hash": producer_event_hash,
