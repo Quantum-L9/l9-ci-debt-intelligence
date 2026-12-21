@@ -147,9 +147,29 @@ _BROAD_EXCEPT_NEGATIVE = (
 )
 _DECOY = "MARKER = 'L9_CANDIDATE_0123456789abcdef'\n"
 
+_WRITABLE_MODE_POSITIVE = "import os\n\ndef publish(path):\n    os.chmod(path, 0o666)\n"
+#: The symbolic grant: a mode that ORs in a group-write stat symbol.
+_WRITABLE_MODE_STAT_POSITIVE = (
+    "import os\n"
+    "import stat\n\n"
+    "def share(path):\n"
+    "    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IWGRP)\n"
+)
+#: The fixed form of the positive: the same call, owner-only.
+_WRITABLE_MODE_NEGATIVE = "import os\n\ndef publish(path):\n    os.chmod(path, 0o600)\n"
+#: Looks like a write grant and is the opposite: it clears other-write.
+_WRITABLE_MODE_DECOY = (
+    "import os\n"
+    "import stat\n\n"
+    "def harden(path):\n"
+    "    mode = os.stat(path).st_mode\n"
+    "    os.chmod(path, mode & ~stat.S_IWOTH)\n"
+)
+
 #: Packaged SDK rules a candidate may reference, keyed by canonical rule id.
 #: An entry exists only for a class the operator accepted from evidence
-#: (D11: ``L9-PYTHON-BROAD-EXCEPT``, T-PROBE receipt 2026-12-04). Its held-out
+#: (D11: ``L9-PYTHON-BROAD-EXCEPT``, T-PROBE receipt 2026-12-04;
+#: ``L9-PYTHON-WRITABLE-FILE-MODE``, mesh mandate U4, 2026-12-21). Its held-out
 #: sources are reviewed snippets, never corpus source, which the corpus does
 #: not keep.
 SDK_RULE_REFERENCES: dict[str, dict[str, Any]] = {
@@ -182,6 +202,52 @@ SDK_RULE_REFERENCES: dict[str, dict[str, Any]] = {
                 "name": "decoy",
                 "path": "src/held_out/decoy.py",
                 "content": _DECOY,
+                "expected_match": False,
+            },
+        ],
+    },
+    # INTEL-LEARNING U4 (CI learning mesh mandate, 2026-12-21). Next executable
+    # L9-authored rule by observed recurrence in real Core nightly bundles
+    # (CORPUS-ENRICHMENT section 1: 4 findings in the 2026-11-26..12-09
+    # cohort); it replaces the registry rule insecure-file-permissions. The
+    # mapping only makes the class executable: a candidate still needs corpus
+    # evidence to score, and nothing is promoted here (L9-PROMOTION-001).
+    "L9-PYTHON-WRITABLE-FILE-MODE": {
+        "provider_rule_id": "l9.baseline.python.group-or-other-writable-file-mode",
+        "ruleset": "l9-baseline",
+        # The rule sees permission-setting calls only (chmod/lchmod/fchmod and
+        # pathlib's), and a mode it cannot evaluate, such as a parameter, is
+        # not reported (l9-ci-sdk l9_ci/rulesets/semgrep/python/
+        # l9-file-permissions.yml).
+        "coverage_limitations": [
+            "creation modes (os.open, os.mkdir, os.makedirs) are umask-masked "
+            "and out of the rule's scope",
+            "a mode that is not constant-evaluable, such as a parameter, is not "
+            "reported",
+        ],
+        "held_out": [
+            {
+                "name": "positive",
+                "path": "src/held_out/writable_mode_positive.py",
+                "content": _WRITABLE_MODE_POSITIVE,
+                "expected_match": True,
+            },
+            {
+                "name": "stat_positive",
+                "path": "src/held_out/writable_mode_stat_positive.py",
+                "content": _WRITABLE_MODE_STAT_POSITIVE,
+                "expected_match": True,
+            },
+            {
+                "name": "negative",
+                "path": "src/held_out/writable_mode_negative.py",
+                "content": _WRITABLE_MODE_NEGATIVE,
+                "expected_match": False,
+            },
+            {
+                "name": "decoy",
+                "path": "src/held_out/writable_mode_decoy.py",
+                "content": _WRITABLE_MODE_DECOY,
                 "expected_match": False,
             },
         ],
