@@ -19,6 +19,8 @@ on:
       - "tests/analytics/**"
       - "tests/architecture/**"
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
 permissions:
   contents: read
 concurrency:
@@ -26,6 +28,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   analytics:
+    # L6 / TEST-NIGHTLY (2026-12-21): Core's nightly full suite runs every test;
+    # this job runs on dispatch and a pull request into another base, and
+    # nightly for its lifecycle exercise, which runs nowhere else.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,6 +65,8 @@ jobs:
             --no-input \
             -r requirements/snapshot.txt
       - name: Run complete Phase 1–4 suite
+        # Nightly, Core's full suite runs these; the schedule runs the exercise.
+        if: github.event_name != 'schedule'
         run: |
           python -m pytest \
             tests/architecture \

@@ -61,6 +61,13 @@ Workflows live in `.github/workflows/`:
 - `Lint` — ruff check, ruff format check, and the strict `mypy` type gate
   (installs the project plus `requirements-ci.txt`).
 - `Intelligence Phase 1` … `Phase 7` — path-filtered per-phase test suites.
+- One owner per check (l9-ci-core CI-SELECTIVE-REUSE-01 L6, 2026-12-21): on a
+  pull request into `main`, Core's required check runs `make setup`, `make
+  validate` and `make check` (ruff, format, mypy), so `Lint` runs only on push,
+  dispatch and a pull request into another base. Tests run nightly in Core's
+  full suite (TEST-NIGHTLY); the phase suites and `L9 Lint and Test` run on
+  dispatch and a pull request into another base, and phases 2, 3, 4 and 7 run
+  their lifecycle exercises nightly.
 - `Publish signed defense pack` — signed publication.
 
 GitGuardian / Semgrep run as platform checks. Run the local gate yourself; a
