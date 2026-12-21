@@ -203,6 +203,18 @@ class SdkFindingBundleAdapter:
         # redaction would make it depend on this adapter's key material.
         producer_event_hash = sha256_document(native)
 
+        # `generated_at` is the producer's emit time. It is carried once, on the
+        # envelope as `event_time`, and kept out of the stored payload: the
+        # payload hash is the corpus record identity, and Core's nightly sink
+        # rescans unchanged heads every night. With the emit time inside it,
+        # each rescan of the same tree became a new record and the nightly
+        # cadence was counted as recurrence. Without it a rescan is a duplicate
+        # delivery: one record, one more ledger observation (ADR-INTEL-006;
+        # AGENTS.md INTEL-P1 "Never include arrival time in corpus record
+        # identity"). A bundle that found something different, or scanned a
+        # different revision, still hashes differently.
+        redacted.pop("generated_at", None)
+
         return {
             "schema_version": "l9.corpus-event/v1",
             "producer_id": PRODUCER_ID,
