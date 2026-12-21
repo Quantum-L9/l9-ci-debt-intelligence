@@ -36,3 +36,15 @@ The shared-diagnosis pilot lets one verified cause, investigated once, be cited 
   - the observation key;
   - an authorized trusted caller.
 - A new field or meaning in these contracts is a new version (`/v2`), not an edit of `/v1`.
+
+## Amendment 2026-12-19: opt-in offline CLI caller
+
+This amendment appends to the record above and supersedes one sentence of it: "The module is dormant: nothing in this repository calls it."
+
+1. **Caller.** `l9-intelligence group-incident-candidates <observations.json>... [--output <path>]` now calls `l9_debt_intelligence.incident.candidates`. Each file holds one `l9.incident-observation/v1` row or an array of rows. The result is `l9.incident-candidate-grouping-result/v1`: `observation_count`, `candidate_count`, and `candidates`, a list of `l9.incident-candidate/v1` documents, each validated against its schema before it is written.
+2. **Key.** The observation key is read only from the environment variable `L9_INTELLIGENCE_INCIDENT_OBSERVATION_KEY`, as its UTF-8 bytes, at least 32. There is no flag, default or generated fallback. A missing or short key stops the command before any observation file is read, and the key reaches no output.
+3. **Opt-in and offline.** The command runs only when an operator invokes it. No workflow in this repository calls it. It adds no dependency and no store, and makes no network call.
+4. **Still not a corpus input.** Decision 5 stands. The command does not touch the ingestion path, the corpus store or `.l9/producer-compatibility.json`. Observations and candidates remain outside the corpus.
+5. **No review authority.** The command stops at the candidate. It does not create, sign, approve or register an `l9.incident-review/v1`. Reviewer authority and the revocable active-review register remain operator-owned, and neither exists. A candidate this command emits is a proposal and carries no trust.
+
+Of the three activation prerequisites above, this amendment provides only the caller's code path. Provisioning the observation key and authorizing a trusted caller remain operator decisions.
