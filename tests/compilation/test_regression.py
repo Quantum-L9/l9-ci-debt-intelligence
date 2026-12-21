@@ -14,6 +14,7 @@ import unittest
 from l9_debt_intelligence.compilation import regression
 from l9_debt_intelligence.compilation.regression import (
     SDK_RULE_REFERENCES,
+    evaluate_reference,
     held_out_fixtures,
 )
 
@@ -31,9 +32,55 @@ class RegressionTests(unittest.TestCase):
     def test_no_fingerprint_self_comparison_remains(self) -> None:
         self.assertFalse(hasattr(regression, "evaluate_fixture"))
 
-    def test_only_the_accepted_class_can_be_referenced(self) -> None:
-        # D11 accepted exactly one class; widening this needs a new decision.
-        self.assertEqual(["L9-PYTHON-BROAD-EXCEPT"], sorted(SDK_RULE_REFERENCES))
+    def test_only_the_accepted_classes_can_be_referenced(self) -> None:
+        # D11 accepted L9-PYTHON-BROAD-EXCEPT; the mesh mandate's U4 accepted
+        # L9-PYTHON-WRITABLE-FILE-MODE. Widening this needs a new decision.
+        self.assertEqual(
+            ["L9-PYTHON-BROAD-EXCEPT", "L9-PYTHON-WRITABLE-FILE-MODE"],
+            sorted(SDK_RULE_REFERENCES),
+        )
+
+    def test_every_reference_has_a_positive_a_fixed_negative_and_a_decoy(self) -> None:
+        for rule, reference in SDK_RULE_REFERENCES.items():
+            names = {source["name"] for source in reference["held_out"]}
+            expected = {
+                source["name"]: source["expected_match"]
+                for source in reference["held_out"]
+            }
+            with self.subTest(rule=rule):
+                self.assertIn("positive", names)
+                self.assertIn("negative", names)
+                self.assertIn("decoy", names)
+                self.assertTrue(expected["positive"])
+                self.assertFalse(expected["negative"])
+                self.assertFalse(expected["decoy"])
+
+    def test_every_reference_passes_its_held_out_set_on_the_real_sdk(self) -> None:
+        """Executed, not asserted: the pinned SDK and Semgrep run each source.
+
+        An unavailable evaluator yields ``not_run``, which fails here; that is
+        the point, as in ``test_reference_pipeline``.
+        """
+        for rule, reference in SDK_RULE_REFERENCES.items():
+            candidate = {
+                "candidate_id": "candidate_" + "c" * 64,
+                "match_contract": {"canonical_rule_id": rule},
+            }
+            results = evaluate_reference(
+                {
+                    "candidate_id": candidate["candidate_id"],
+                    "canonical_rule_id": rule,
+                    "ruleset": reference["ruleset"],
+                },
+                held_out_fixtures(candidate),
+            )
+            with self.subTest(rule=rule):
+                self.assertEqual(len(reference["held_out"]), len(results))
+                self.assertEqual(
+                    ["passed"] * len(results),
+                    [result["status"] for result in results],
+                    results,
+                )
 
     def test_held_out_set_has_both_positives_a_negative_and_the_decoy(self) -> None:
         fixtures = held_out_fixtures(CANDIDATE)
