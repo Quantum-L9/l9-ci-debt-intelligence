@@ -14,9 +14,9 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 from collections.abc import Iterator
 from pathlib import Path
-from unittest import mock
 
 from l9_debt_intelligence.cli import INCIDENT_GROUPING_RESULT, build_parser, main
 from l9_debt_intelligence.incident import (
@@ -38,7 +38,7 @@ def observation(
     repo: str, symptom: str = "a", request: str = "", **changes: str
 ) -> dict[str, str]:
     """`tests.test_incident.observation`, signed under the CLI test key."""
-    with mock.patch.object(test_incident, "KEY", KEY_TEXT.encode("utf-8")):
+    with unittest.mock.patch.object(test_incident, "KEY", KEY_TEXT.encode("utf-8")):
         return test_incident.observation(repo, symptom, request, **changes)
 
 
@@ -47,7 +47,7 @@ def key_environment(value: str | None) -> Iterator[None]:
     environment = {k: v for k, v in os.environ.items() if k != VARIABLE}
     if value is not None:
         environment[VARIABLE] = value
-    with mock.patch.dict(os.environ, environment, clear=True):
+    with unittest.mock.patch.dict(os.environ, environment, clear=True):
         yield
 
 
