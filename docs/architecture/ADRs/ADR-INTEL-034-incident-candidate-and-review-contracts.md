@@ -5,6 +5,8 @@
 - Decider: repository owner (decision of 2026-12-19, CI constellation shared-diagnosis pilot, GAR finding F3)
 - Counterparts: l9-ci-debt-resolver ADR-RESOLVER-031 (observation contract); l9-pr-repair ADR-003 (reviewed diagnosis citation)
 
+> **Note 2026-12-21 (founder decision FO-21): this path is unwired.** Learning comes only from CI failures and the fixes that resolved them, never from reviews or comments. Nothing calls `incident.py`, no review is admitted, and no active-review register will be built. Nothing is deleted (FO-22).
+
 ## Context
 
 The shared-diagnosis pilot lets one verified cause, investigated once, be cited by distinct local repair cases in different repositories. Three documents cross repository boundaries: the observation a resolver emits for one failed job, the candidate group Intelligence forms from observations, and the review a human writes to confirm one cause. Before this record they were defined inline in three modules with no owner, and the HMAC observation identity had no decision record. `CLAUDE.md` requires checking the ADRs before an identity or hashing scheme is introduced.
