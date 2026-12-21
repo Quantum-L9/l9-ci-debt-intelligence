@@ -38,11 +38,11 @@ permissions:
 jobs:
   feedback:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@f31a90eefb6858c70e1c02b27340384af0eed99b
+    uses: Quantum-L9/l9-ci-debt-resolver/.github/workflows/resolver-feedback.yml@9697e89082320242933e234f05769a9b0c361c0f
     with:
       run-id: ${{ github.event.workflow_run.id }}
       attempt-number: ${{ github.event.workflow_run.run_attempt }}
-      resolver_revision: f31a90eefb6858c70e1c02b27340384af0eed99b
+      resolver_revision: 9697e89082320242933e234f05769a9b0c361c0f
     # Exactly the two secrets the called workflow requires, by name, as Core's
     # caller passes them; never `inherit`, which hands it every secret here.
     secrets:
