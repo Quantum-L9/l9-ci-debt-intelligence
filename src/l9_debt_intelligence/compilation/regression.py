@@ -220,10 +220,11 @@ SDK_RULE_REFERENCES: dict[str, dict[str, Any]] = {
         # not reported (l9-ci-sdk l9_ci/rulesets/semgrep/python/
         # l9-file-permissions.yml).
         "coverage_limitations": [
-            "creation modes (os.open, os.mkdir, os.makedirs) are umask-masked "
-            "and out of the rule's scope",
-            "a mode that is not constant-evaluable, such as a parameter, is not "
-            "reported",
+            (
+                "creation modes (os.open, os.mkdir, os.makedirs) are umask-masked"
+                + " and out of the rule's scope"
+            ),
+            "a mode that is not constant-evaluable (a parameter) is not reported",
         ],
         "held_out": [
             {
