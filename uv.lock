@@ -265,8 +265,8 @@ wheels = [
 
 [[package]]
 name = "l9-ci"
-version = "2.4.0"
-source = { git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=v2.4.0#8d866bc06cb70da23cb52f30c1da92cafdda0216" }
+version = "2.5.0"
+source = { git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=v2.5.0#471942ee0d8bb9b6119efda833d0e52c12e5a186" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
@@ -297,7 +297,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=43,<51" },
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "jsonschema", specifier = ">=4.23,<5" },
-    { name = "l9-ci", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=v2.4.0" },
+    { name = "l9-ci", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/Quantum-L9/l9-ci-sdk?rev=v2.5.0" },
     { name = "pyarrow", specifier = ">=25.0.1,<26" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0.3,<10" },
     { name = "pyyaml", specifier = ">=6.0,<7" },
