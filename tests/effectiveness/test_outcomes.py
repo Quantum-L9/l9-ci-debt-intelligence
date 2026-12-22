@@ -26,6 +26,7 @@ from typing import Any
 from l9_debt_intelligence.analytics.builder import build_analytics
 from l9_debt_intelligence.cli import main
 from l9_debt_intelligence.compilation.builder import build_compilation
+from l9_debt_intelligence.effectiveness.metrics import rule_metrics
 from l9_debt_intelligence.effectiveness.outcomes import (
     OutcomeMaterializer,
     PackCatalog,
@@ -276,6 +277,75 @@ class OutcomeMaterializationTests(unittest.TestCase):
         disposition = self.only(document)
         self.assertEqual("accepted", disposition["status"])
         self.assertEqual("confirmed_false_positive", disposition["outcome_class"])
+
+    def test_explicit_valid_finding_disposition_is_an_accepted_diagnostic(
+        self,
+    ) -> None:
+        document = self.commit(
+            self.event(
+                event_type="false_positive_disposition",
+                disposition="valid_finding",
+            )
+        )
+        disposition = self.only(document)
+        self.assertEqual("accepted", disposition["status"])
+        self.assertEqual("diagnostic_accepted", disposition["outcome_class"])
+
+    def test_a_disposition_that_is_neither_verdict_is_not_eligible(self) -> None:
+        for value in ("not_actionable", "accepted_risk", "duplicate", "obsolete"):
+            with self.subTest(disposition=value):
+                document = self.commit(
+                    self.event(
+                        f"lsp_evt_{value}",
+                        event_type="false_positive_disposition",
+                        disposition=value,
+                    )
+                )
+                self.assert_not_eligible(document, "disposition_not_false_positive")
+
+    def test_a_reverted_quick_fix_is_a_quick_fix_reverted_outcome(self) -> None:
+        document = self.commit(
+            self.event(event_type="quick_fix_outcome", outcome="edit_reverted")
+        )
+        disposition = self.only(document)
+        self.assertEqual("accepted", disposition["status"])
+        self.assertEqual("quick_fix_reverted", disposition["outcome_class"])
+
+    def test_a_quick_fix_outcome_with_no_outcome_class_is_not_eligible(self) -> None:
+        # A resolved finding is not an acceptance, and an unknown outcome is
+        # not a revert: neither is turned into a class the producer did not
+        # state.
+        for value in ("finding_resolved", "resolved", "finding_persisted", None):
+            with self.subTest(outcome=value):
+                document = self.commit(
+                    self.event(
+                        f"lsp_evt_qfo_{value}",
+                        event_type="quick_fix_outcome",
+                        outcome=value,
+                    )
+                )
+                self.assert_not_eligible(
+                    document, "quick_fix_outcome_without_an_outcome_class"
+                )
+
+    def test_an_accepted_diagnostic_reaches_the_prevention_count(self) -> None:
+        shown = self.commit(self.event("lsp_evt_shown"))
+        accepted = self.commit(
+            self.event(
+                "lsp_evt_accepted",
+                event_type="false_positive_disposition",
+                disposition="valid_finding",
+            )
+        )
+        self.materializer.materialize([shown, accepted])
+
+        rows = rule_metrics(self.store.load())
+
+        self.assertEqual(1, len(rows))
+        self.assertEqual(1, rows[0]["prevention_count"])
+        self.assertEqual(1, rows[0]["detection_count"])
+        self.assertEqual(1, rows[0]["accepted_diagnostic_count"])
+        self.assertEqual(0.5, rows[0]["prevention_ratio"])
 
     def test_corpus_envelope_is_accepted_as_input(self) -> None:
         document = self.commit(self.event())

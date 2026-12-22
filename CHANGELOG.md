@@ -8,6 +8,18 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Fixed
 
+- **An explicit valid-finding disposition is an accepted diagnostic, and a
+  reverted quick fix is a reverted quick fix.** No language-server event could
+  reach `diagnostic_accepted` or `quick_fix_reverted`, so a rule's prevention
+  ratio and quick-fix revert ratio could only read zero or be absent. The
+  materializer now maps the producer's `valid_finding` disposition to
+  `diagnostic_accepted` and its `edit_reverted` quick-fix outcome to
+  `quick_fix_reverted`. Both are statements the producer made; nothing is
+  inferred. Every other disposition and quick-fix outcome is still refused, so
+  a resolved finding is not counted as an acceptance. Not covered: the
+  language server has no event for a finding that an agent corrected with no
+  explicit verdict (`rule_outcome` is declared in its contract and never
+  emitted), so that case still records exposure only.
 - **A rebuilt Resolver feedback event is a duplicate delivery, not a second
   corpus record.** The Resolver stamps `occurred_at` when it builds an event,
   and the event id does not cover it. The build time was inside the stored
