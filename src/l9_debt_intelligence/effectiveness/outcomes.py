@@ -25,7 +25,12 @@ An event becomes an Outcome only when all of the following hold:
   only to `diagnostic_shown`; a dismissal is not evidence of a false positive
   or of efficacy and is refused; a latency bucket carries no outcome at all;
   only an explicit false-positive disposition becomes
-  `confirmed_false_positive`.
+  `confirmed_false_positive`, and only an explicit valid-finding disposition
+  becomes `diagnostic_accepted`. Every other disposition (not actionable,
+  accepted risk, duplicate, obsolete, unknown) is neither verdict and is
+  refused. A quick-fix outcome the producer reports as a reverted edit becomes
+  `quick_fix_reverted`; no other quick-fix outcome names an outcome class, so
+  a resolved finding is not counted as an acceptance.
 
 Everything else is `not_eligible` with a reason and no identity is invented
 for it. The Outcome carries scalar fields only, never the payload, and no
@@ -88,6 +93,18 @@ _DIRECT_OUTCOMES = {
 #: Dispositions that are an explicit false-positive verdict. "false_positive"
 #: is the value the LSP producer sends (see the telemetry ingress fixture).
 _FALSE_POSITIVE_DISPOSITIONS = frozenset({"false_positive", "confirmed_false_positive"})
+
+#: The disposition that is an explicit verdict that the finding is real.
+#: "valid_finding" is the value in the LSP producer's disposition vocabulary
+#: (l9-ci-debt-lsp `schemas/lsp/telemetry-event.schema.json`). It is the only
+#: producer event that states acceptance; nothing is inferred from an applied
+#: fix or from a finding that is no longer reported.
+_ACCEPTED_DISPOSITIONS = frozenset({"valid_finding"})
+
+#: Quick-fix outcomes that name an outcome class. The producer's other values
+#: (resolved, persisted, new findings introduced, unknown) have no class in
+#: `l9.effectiveness-outcome/v1`.
+_QUICK_FIX_OUTCOMES = {"edit_reverted": "quick_fix_reverted"}
 
 #: An identifier that is safe to carry as-is: opaque, no path or whitespace.
 _OPAQUE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
@@ -212,9 +229,17 @@ def _outcome_class(payload: Mapping[str, Any]) -> str:
     if event_type in _DIRECT_OUTCOMES:
         return _DIRECT_OUTCOMES[str(event_type)]
     if event_type == "false_positive_disposition":
-        if payload.get("disposition") in _FALSE_POSITIVE_DISPOSITIONS:
+        disposition = payload.get("disposition")
+        if disposition in _FALSE_POSITIVE_DISPOSITIONS:
             return "confirmed_false_positive"
+        if disposition in _ACCEPTED_DISPOSITIONS:
+            return "diagnostic_accepted"
         raise _NotEligible("disposition_not_false_positive")
+    if event_type == "quick_fix_outcome":
+        outcome = payload.get("outcome")
+        if outcome in _QUICK_FIX_OUTCOMES:
+            return _QUICK_FIX_OUTCOMES[str(outcome)]
+        raise _NotEligible("quick_fix_outcome_without_an_outcome_class")
     if event_type == "diagnostic_dismissed":
         raise _NotEligible("dismissal_not_attributable")
     if event_type == "latency_bucket":
