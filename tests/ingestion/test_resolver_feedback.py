@@ -84,12 +84,21 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual("producer_redacted", self.envelope["redaction_status"])
 
     def test_payload_is_the_whole_producer_document_unflattened(self) -> None:
-        """Acceptance 2: the producer-owned document survives byte-canonically."""
-        self.assertEqual(self.native, self.envelope["payload"])
+        """Acceptance 2: the producer-owned document survives byte-canonically.
+
+        One field is carried on the envelope instead of in the payload: the
+        Resolver's build time, `occurred_at`, which is `event_time`. Inside the
+        payload it made every rebuild of one event a new corpus record.
+        """
+        carried = {
+            key: value for key, value in self.native.items() if key != "occurred_at"
+        }
+        self.assertEqual(carried, self.envelope["payload"])
         self.assertEqual(
-            canonical_json(self.native),
+            canonical_json(carried),
             canonical_json(self.envelope["payload"]),
         )
+        self.assertEqual(self.native["occurred_at"], self.envelope["event_time"])
 
     def test_payload_retains_every_learning_dimension(self) -> None:
         payload = self.envelope["payload"]
@@ -146,7 +155,9 @@ class ProjectionTests(unittest.TestCase):
         extended["resolution"]["retry_budget_bucket"] = "1_3"
         extended["experimental_dimension"] = {"kind": "future"}
         envelope = self.adapter.project(extended)
+        build_time = extended.pop("occurred_at")
         self.assertEqual(extended, envelope["payload"])
+        self.assertEqual(build_time, envelope["event_time"])
 
     def test_an_unsupported_producer_contract_version_fails_closed(self) -> None:
         """Acceptance 8."""
@@ -218,6 +229,38 @@ class IngestionSeamTests(unittest.TestCase):
         self.assertEqual("duplicate", second.status)
         self.assertEqual(first.record_id, second.record_id)
         self.assertNotEqual(first.observation_id, second.observation_id)
+
+    def test_a_rebuilt_event_is_a_duplicate_delivery_not_a_second_record(
+        self,
+    ) -> None:
+        """A re-run builds the same event again, stamped with a later build time.
+
+        The Resolver sets `occurred_at` when it builds the event, and the event
+        id does not cover it. With the build time inside the stored payload the
+        rebuild hashed differently, became a second record under one event id,
+        and one failure was counted twice (INTEL-P1: "Never include arrival
+        time in corpus record identity"; "Treat duplicate delivery as an
+        observation, not a new record").
+        """
+        built = native_event()
+        rebuilt = native_event()
+        rebuilt["occurred_at"] = "2026-12-22T03:14:15Z"
+        self.assertEqual(built["event_id"], rebuilt["event_id"])
+        self.assertNotEqual(built["occurred_at"], rebuilt["occurred_at"])
+
+        first = self.ingest(built)
+        second = self.ingest(rebuilt)
+        self.assertEqual("accepted", first.status)
+        self.assertEqual("duplicate", second.status)
+        self.assertEqual(first.record_id, second.record_id)
+        # Still two observations, and each keeps its own producer document.
+        self.assertNotEqual(first.observation_id, second.observation_id)
+        self.assertNotEqual(
+            self.adapter.project(built)["lineage"]["producer_event_hash"],
+            self.adapter.project(rebuilt)["lineage"]["producer_event_hash"],
+        )
+        records = sorted((Path(self.directory.name) / "records").glob("cr_*.json"))
+        self.assertEqual(1, len(records))
 
     def test_the_same_identity_with_an_altered_payload_is_never_conflated(
         self,

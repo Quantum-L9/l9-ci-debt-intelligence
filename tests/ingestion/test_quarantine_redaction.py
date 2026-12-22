@@ -73,14 +73,20 @@ REASON_CODES = {
     "body-digest-ephemeral-key",
 }
 
-# What base 6120404 stored for VALID_FEEDBACK (an accepted event): record
+# What the store writes for VALID_FEEDBACK (an accepted event): record
 # (length, sha256), and the ledger entry without its clock-derived fields.
-BASE_RECORD_ID = "cr_2429d0ca24d51febb5e1feb26f60f9f9a468a8b977d9301a94c152842ca3f009"
+#
+# First captured at base 6120404. Re-recorded 2026-12-22 when the Resolver's
+# build time (`occurred_at`) left the stored payload (ADR-INTEL-006, INTEL-P1):
+# the record id, the payload content hash and the ledger's event hash moved
+# and nothing else did. The 6120404 values were record id cr_2429d0ca...,
+# record sha256 b42f5d3c... and ledger sha256 6b0041b8....
+BASE_RECORD_ID = "cr_6c6a83c63d033eb5af3cf5f90c3b67800fe25cff6ff869ff25b8bf3b2ed9f706"
 BASE_RECORD_BYTES = (
     602,
-    "b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db",
+    "79f13a7d779be25327d4a5c83e67e79e0dcff870d828b275f3e80e83979629e6",
 )
-BASE_LEDGER_SHA256 = "6b0041b80432f8ed9f0b8422df5ceb0780d2f7a25e762af168b301cd92c1cf32"
+BASE_LEDGER_SHA256 = "8a7020f4404116c4271b941ddc789678a7d4252e67c16ee748787bf7f88e50ab"
 
 
 def _load(name: str) -> dict[str, Any]:

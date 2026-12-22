@@ -60,6 +60,16 @@ BASE_RECORD = FIXTURES / "valid-resolver-feedback.base-31a8da7.corpus-record.jso
 # sha256 of the record bytes base main 31a8da7 wrote, as captured before this
 # change. Pins the re-derived bytes to the captured ones.
 BASE_RECORD_SHA256 = "b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db"
+# The two record fields that moved on 2026-12-22, when the Resolver's build
+# time (`occurred_at`) left the stored payload so a rebuilt event is a duplicate
+# delivery (ADR-INTEL-006, INTEL-P1). Every other byte of the record is still
+# the 31a8da7 capture.
+CURRENT_RECORD_ID = (
+    "cr_6c6a83c63d033eb5af3cf5f90c3b67800fe25cff6ff869ff25b8bf3b2ed9f706"
+)
+CURRENT_CONTENT_HASH = (
+    "ceb6cc3da6601b2f4088cac49373870c925995d8cc7d0859cd956fc08b5a3132"
+)
 RESOLVER_REVISION = "989def385b1a49e450163bec87627a2c962ea705"
 SUBJECT_UNBOUND = "no SDK evidence: subject_unbound"
 
@@ -117,6 +127,19 @@ def base_record_bytes() -> bytes:
     """
     encoded = canonical_json(json.loads(BASE_RECORD.read_text("utf-8"))) + b"\n"
     assert hashlib.sha256(encoded).hexdigest() == BASE_RECORD_SHA256
+    return encoded
+
+
+def expected_record_bytes() -> bytes:
+    """The base capture with only its two identity fields moved.
+
+    Built from the verified 31a8da7 bytes, so a stored record that differs from
+    base in anything but the record id and the payload content hash fails.
+    """
+    record = json.loads(base_record_bytes())
+    record["record_id"] = CURRENT_RECORD_ID
+    record["payload_reference"]["content_hash"] = CURRENT_CONTENT_HASH
+    encoded: bytes = canonical_json(record) + b"\n"
     return encoded
 
 
@@ -258,11 +281,12 @@ class StorageTests(unittest.TestCase):
         self.adapter = ResolverFeedbackAdapter()
 
     def test_old_event_stores_the_byte_identical_base_record(self) -> None:
-        """The record base main 31a8da7 wrote for this fixture, unchanged."""
+        """The record base main 31a8da7 wrote, but for its two identity fields."""
         result = self.service.ingest(self.adapter.project(old_event()))
         self.assertEqual("accepted", result.status)
+        self.assertEqual(CURRENT_RECORD_ID, result.record_id)
         stored = (self.root / "records" / f"{result.record_id}.json").read_bytes()
-        self.assertEqual(base_record_bytes(), stored)
+        self.assertEqual(expected_record_bytes(), stored)
 
     def test_new_representations_are_accepted_stored_and_verifiable(self) -> None:
         """FW-M4 (#132): a cleartext mechanism is refused; the rest are stored.
@@ -500,7 +524,7 @@ class LocalIngressTests(unittest.TestCase):
         old_record = (
             self.storage / "records" / f"{record_ids[old_event()['event_id']]}.json"
         )
-        self.assertEqual(base_record_bytes(), old_record.read_bytes())
+        self.assertEqual(expected_record_bytes(), old_record.read_bytes())
 
     def test_a_malformed_mechanism_is_refused_and_nothing_is_stored(self) -> None:
         status, body = self.post(

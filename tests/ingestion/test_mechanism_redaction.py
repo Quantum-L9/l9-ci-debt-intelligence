@@ -39,18 +39,24 @@ REF_FINDING = "cleartext-mechanism-evidence-ref:payload.failure.mechanism.eviden
 PSEUDONYM = "repository_" + "a" * 64
 DIGEST_REF = "evidence_" + "b" * 64
 
-# What base 31a8da7 stored for VALID (no `failure.mechanism`), captured by
-# ingesting it through IngestionService at that revision: (byte length,
+# What the store writes for VALID (no `failure.mechanism`): (byte length,
 # sha256) of records/<id>.json and observations/<id>.json. Kept as digests so
 # the exact bytes are pinned without a fixture a formatter could rewrite.
-BASE_RECORD_ID = "cr_2429d0ca24d51febb5e1feb26f60f9f9a468a8b977d9301a94c152842ca3f009"
+#
+# First captured at base 31a8da7. Re-recorded 2026-12-22 when the Resolver's
+# build time (`occurred_at`) left the stored payload (ADR-INTEL-006, INTEL-P1):
+# the record id and the payload content hash moved and nothing else did. The
+# 31a8da7 values were record id cr_2429d0ca..., record sha256 b42f5d3c... and
+# observations sha256 b1d08ab3...; tests/ingestion/test_resolver_feedback_fw_d8
+# still holds that capture and proves the two fields are the whole difference.
+BASE_RECORD_ID = "cr_6c6a83c63d033eb5af3cf5f90c3b67800fe25cff6ff869ff25b8bf3b2ed9f706"
 BASE_RECORD_BYTES = (
     602,
-    "b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db",
+    "79f13a7d779be25327d4a5c83e67e79e0dcff870d828b275f3e80e83979629e6",
 )
 BASE_OBSERVATIONS_BYTES = (
     746,
-    "b1d08ab32b4c893f432dced6d0ebd3434cc25324df017a727e7200a7792ed794",
+    "7d877097062a28dffe4bdc875fbce5d46751ad5effe873bf2a728cd088780084",
 )
 
 
@@ -247,7 +253,7 @@ class MechanismIngestionTests(unittest.TestCase):
         self.assertEqual(1, len(self._records()))
 
     def test_event_without_mechanism_stores_base_bytes(self) -> None:
-        """Byte-identical to what base 31a8da7 stored for the same fixture."""
+        """An event without a mechanism is stored exactly as the pins record."""
         result = self.service.ingest(_envelope(_load(VALID)))
         self.assertEqual("accepted", result.status)
         record = (self.root / "records" / f"{result.record_id}.json").read_bytes()
