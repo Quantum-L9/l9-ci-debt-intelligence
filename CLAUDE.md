@@ -67,7 +67,9 @@ Workflows live in `.github/workflows/`:
   dispatch and a pull request into another base. Tests run nightly in Core's
   full suite (TEST-NIGHTLY); the phase suites and `L9 Lint and Test` run on
   dispatch and a pull request into another base, and phases 2, 3, 4 and 7 run
-  their lifecycle exercises nightly.
+  their lifecycle exercises nightly. Phases 1 and 5 also run on Core's binding
+  engine's own pull requests (`l9/binding/resolver-feedback/*` and
+  `l9/binding/ci-sdk/*`): they are the proofs those bindings merge on.
 - `Publish signed defense pack` — signed publication.
 
 GitGuardian / Semgrep run as platform checks. Run the local gate yourself; a
