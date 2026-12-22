@@ -22,11 +22,12 @@ bindings:
     package: l9-ci
     refresh: "uv add --optional dev --raw --no-sync \"{package} @ git+https://github.com/Quantum-L9/l9-ci-sdk@v{version} ; python_version >= '3.12'\""
     # An SDK move can change the frozen LSP pack identity
-    # (tests/compilation/test_frozen_lsp_pack_lineage.py), which PR CI does not
-    # run on a pyproject.toml/uv.lock-only change. Phase 5 runs that test against
-    # the real SDK; the engine merges only once Phase 5 is green on the
+    # (tests/compilation/test_frozen_lsp_pack_lineage.py). Phase 5 runs that test
+    # against the real SDK; the engine merges only once Phase 5 is green on the
     # proposal's live head (Core converge._proof_refusal). The engine does not
-    # dispatch it: run it on the binding branch with workflow_dispatch.
+    # dispatch it: Phase 5 starts by itself on the engine's pull request
+    # (head branch l9/binding/ci-sdk/*), held by
+    # tests/architecture/test_binding_proofs.py.
     proof: .github/workflows/phase-5-compilation.yml
     policy:
       requires_proof: true
@@ -36,8 +37,9 @@ bindings:
       calls (CI-MESH, campaign cg-drain-12-16). The uses: ref and the
       resolver_revision input move together, following resolver main's
       observed head; l9-ci-core .l9/binding-defaults.yaml workflow_refs admits
-      the edge. The proof is the repository's pull-request suite, which holds
-      the pair equal (tests/architecture/test_resolver_feedback_listener.py).
+      the edge. The proof is Phase 1, which runs tests/architecture on the
+      engine's own pull request: test_resolver_feedback_listener.py there holds
+      the pair equal.
     producer: Quantum-L9/l9-ci-debt-resolver
     channel: v0
     class: workflow-ref
@@ -49,7 +51,7 @@ bindings:
     version_source:
       kind: producer-head
       branch: main
-    proof: .github/workflows/l9-lint-test.yml
+    proof: .github/workflows/phase-1-contracts.yml
     policy:
       auto_merge: true
       requires_proof: true
