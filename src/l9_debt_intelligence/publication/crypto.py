@@ -4,6 +4,7 @@ import base64
 from dataclasses import dataclass
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -159,7 +160,11 @@ def verify_digest(
             base64.b64decode(signature.encode("ascii")),
             bytes.fromhex(digest_hex),
         )
-    except Exception as error:
+    # What a wrong or malformed key, signature or digest raises: InvalidSignature
+    # from verify, a ValueError from decoding or from a key of the wrong length.
+    # Anything else is a defect here or in the caller. It still stops the
+    # publication, but it must not read as a bad signature.
+    except (InvalidSignature, ValueError) as error:
         raise SignatureVerificationError(
             "defense-pack signature verification failed"
         ) from error
