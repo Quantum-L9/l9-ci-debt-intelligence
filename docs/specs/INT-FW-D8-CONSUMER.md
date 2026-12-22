@@ -79,6 +79,10 @@ emission. Base: Intelligence `main` `31a8da7`. Producer reference:
   on disk; the store writes `canonical_json(record) + "\n"`, so the test
   re-derives those bytes and pins them to the captured sha256
   `b42f5d3c4d62959c8c4f3f5df54efea2d3ca38880851e712e48702578ed8d0db`.
+  Amended 2026-12-22: the Resolver's build time (`occurred_at`) left the stored
+  payload, so the record id and the payload content hash moved. The capture is
+  kept as it was; the test now expects it with exactly those two fields set to
+  `CURRENT_RECORD_ID` and `CURRENT_CONTENT_HASH`.
 
 Expected consumer verdicts are the `CONSUMER_VERDICTS` table in
 `tests/ingestion/test_resolver_feedback_fw_d8.py`; every fixture has one.
@@ -87,7 +91,8 @@ Expected consumer verdicts are the `CONSUMER_VERDICTS` table in
 
 - An event without the three additions is admitted, projected and stored
   exactly as at base: the stored record is byte-identical to the captured base
-  record.
+  record (since 2026-12-22, but for the record id and the payload content
+  hash; see Fixtures).
 - The Resolver's `feedback-event-mechanism.valid.json` (bytes from `989def3`)
   is admitted by the consumer view and the projection, and the mechanism is
   bound into lineage only via `producer_event_hash`. **Superseded at ingestion

@@ -4,6 +4,22 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 `## X.Y.Z - YYYY-MM-DD` section, read by Core's release engine
 (`Quantum-L9/l9-ci-core` `tools/l9_release`).
 
+## Unreleased
+
+### Fixed
+
+- **A rebuilt Resolver feedback event is a duplicate delivery, not a second
+  corpus record.** The Resolver stamps `occurred_at` when it builds an event,
+  and the event id does not cover it. The build time was inside the stored
+  payload, so the payload hash, and with it the corpus record id, changed on
+  every rebuild of one event. It is now carried once, on the envelope as
+  `event_time` (ADR-INTEL-006; INTEL-P1 "Never include arrival time in corpus
+  record identity"), as `generated_at` already is for SDK bundles (#190).
+  Record ids of Resolver feedback events differ from 0.2.0.
+- **Analytics no longer count a corrected record beside its replacement.**
+  `load_observations` skips a snapshot row whose `superseded_by` is set, as
+  `effectiveness.outcomes` already does.
+
 ## 0.2.0 - 2026-12-11
 
 First tagged release. No `vX.Y.Z` tag existed before this one, so this section

@@ -84,6 +84,19 @@ class ResolverFeedbackAdapter:
         self.validate(document)
         native = dict(document)
         limitations = [str(item) for item in native.get("limitations", [])]
+        # `occurred_at` is the Resolver's build time (`utc_now()` when the event
+        # is built), not the time the failure happened. It is carried once, on
+        # the envelope as `event_time`, and kept out of the stored payload: the
+        # payload hash is part of the corpus record identity, so with the build
+        # time inside it a rebuild of one event (a workflow re-run, a replayed
+        # nightly) became a second record under the same `event_id` and one
+        # failure was counted twice. Without it a rebuild is a duplicate
+        # delivery: one record, one more ledger observation (ADR-INTEL-006;
+        # AGENTS.md INTEL-P1 "Never include arrival time in corpus record
+        # identity"). The same rule `sdk_finding_bundle` applies to
+        # `generated_at`. `producer_event_hash` below still binds the exact
+        # producer document, build time included.
+        stored = {key: value for key, value in native.items() if key != "occurred_at"}
         return {
             "schema_version": "l9.corpus-event/v1",
             "producer_id": PRODUCER_ID,
@@ -105,5 +118,5 @@ class ResolverFeedbackAdapter:
                 "producer_event_hash": sha256_document(native),
                 "parent_event_ids": [],
             },
-            "payload": native,
+            "payload": stored,
         }

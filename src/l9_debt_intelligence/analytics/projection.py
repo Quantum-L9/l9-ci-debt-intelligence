@@ -28,6 +28,13 @@ def load_observations(
         table = pq.ParquetFile(snapshot_path / partition["relative_path"]).read()
         columns = set(table.column_names)
         for row in table.to_pylist():
+            # A corrected record and its replacement are both in the snapshot:
+            # records are write-once, and the snapshot carries the correction
+            # as `superseded_by` (`ingestion.corrections`). Counting both would
+            # count one event twice, so the superseded one is not an
+            # observation. `effectiveness.outcomes` applies the same rule.
+            if row.get("superseded_by"):
+                continue
             record_id = str(row["record_id"])
             payload_hash = str(row["payload_content_hash"])
             occurrence_scope = row.get("occurrence_scope")
