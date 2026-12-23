@@ -6,6 +6,14 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ## Unreleased
 
+### Changed
+
+- **The publish workflow reads the snapshot itself.** `publish-defense-pack.yml`
+  takes `snapshot_commit`, `snapshot_path` and `snapshot_sha256` and reads the
+  archive from the private `l9-deploy` repository, where the corpus ingest's
+  evidence is kept. `snapshot_release_tag` is gone: it needed a person to attach
+  the archive to a draft release.
+
 ### Fixed
 
 - **An explicit valid-finding disposition is an accepted diagnostic, and a

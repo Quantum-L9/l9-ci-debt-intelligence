@@ -2,10 +2,20 @@ name: Publish signed defense pack
 on:
   workflow_dispatch:
     inputs:
-      snapshot_release_tag:
+      snapshot_commit:
         description: >-
-          Tag of the draft staging release on this repository whose
-          snapshot.tar.gz asset holds the verified corpus snapshot
+          Full commit of the private repository Quantum-L9/l9-deploy that holds
+          the verified corpus snapshot
+        required: true
+        type: string
+      snapshot_path:
+        description: >-
+          Path of the snapshot archive in that repository, under docs/campaigns/
+        required: true
+        type: string
+      snapshot_sha256:
+        description: >-
+          The archive's sha256, as the corpus-ingest run that built it reported
         required: true
         type: string
       pack_version:
@@ -80,33 +90,55 @@ jobs:
       # inside the SDK's supported range (>=1.100.0,<2.0.0).
       - name: Install Semgrep (isolated)
         run: pipx install semgrep==1.188.0
-      # The corpus lives on the C1 ingress host, which no Actions run can
-      # reach. The operator builds and verifies a snapshot there with the
-      # deployed install and stages it as a draft release asset
-      # (docs/campaigns/ci-fr01/lanes/LEARNED-RULE-E2E.md); everything after
-      # the snapshot runs here. The draft is left in place: the publication
-      # contract does not permit deleting it.
-      - name: Download staged snapshot
+      # The corpus lives on the C1 ingress host, which no Actions run here can
+      # reach. l9-deploy's corpus-ingest.yml builds and verifies the snapshot
+      # there and reports the archive's sha256 (its ADR 0019), and that private
+      # repository keeps the archive: a corpus snapshot is never published.
+      # Everything after the snapshot runs here.
+      - name: Check the snapshot inputs
         env:
-          GH_TOKEN: ${{ github.token }}
-          STAGING_TAG: ${{ inputs.snapshot_release_tag }}
+          COMMIT: ${{ inputs.snapshot_commit }}
+          ARCHIVE: ${{ inputs.snapshot_path }}
+          SHA256: ${{ inputs.snapshot_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "${COMMIT}" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "snapshot_commit must be a full commit" >&2
+            exit 1
+          }
+          [[ "${ARCHIVE}" =~ ^docs/campaigns/[a-z0-9-]+/[A-Za-z0-9._-]+\.tar\.gz$ ]] || {
+            echo "snapshot_path must be a campaign archive" >&2
+            exit 1
+          }
+          [[ "${SHA256}" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "snapshot_sha256 must be a sha256" >&2
+            exit 1
+          }
+      # The organization's read token reaches this step only.
+      - name: Fetch the verified snapshot
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Quantum-L9/l9-deploy
+          ref: ${{ inputs.snapshot_commit }}
+          path: snapshot-source
+          token: ${{ secrets.L9_GITHUB_READ_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: ${{ inputs.snapshot_path }}
+          sparse-checkout-cone-mode: false
+      - name: Check and unpack the snapshot
+        env:
+          ARCHIVE: ${{ inputs.snapshot_path }}
+          SHA256: ${{ inputs.snapshot_sha256 }}
         run: |
           set -euo pipefail
           mkdir -p incoming-snapshot
-          gh release download "${STAGING_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --pattern snapshot.tar.gz \
-            --dir "${RUNNER_TEMP}"
-          test -f "${RUNNER_TEMP}/snapshot.tar.gz" || {
-            echo "release ${STAGING_TAG} has no snapshot.tar.gz" >&2
-            exit 1
-          }
-          if tar -tzf "${RUNNER_TEMP}/snapshot.tar.gz" \
+          echo "${SHA256}  snapshot-source/${ARCHIVE}" | sha256sum --check --strict
+          if tar -tzf "snapshot-source/${ARCHIVE}" \
             | grep -E '(^/|(^|/)\.\.(/|$))'; then
-            echo "staged snapshot has an unsafe member path" >&2
+            echo "the snapshot has an unsafe member path" >&2
             exit 1
           fi
-          tar -xzf "${RUNNER_TEMP}/snapshot.tar.gz" \
+          tar -xzf "snapshot-source/${ARCHIVE}" \
             --no-same-owner \
             -C incoming-snapshot
       - name: Locate and verify snapshot
