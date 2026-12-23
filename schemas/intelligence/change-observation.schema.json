@@ -36,12 +36,12 @@
       "enum": ["complete", "incomplete", "not_scanned"]
     },
     "evaluator": {
-      "description": "Name and version of the SDK and its providers; null when the change was not scanned.",
+      "description": "Name and version of the SDK and its providers; null when the change was not scanned or a version was not recorded.",
       "type": ["string", "null"],
       "pattern": "^[A-Za-z0-9._@+-]+$"
     },
     "evaluated_rules": {
-      "description": "The rules that ran to completion. A rule that is absent was not evaluated; it did not find zero.",
+      "description": "For a complete evaluation, the rules that ran: a rule that is absent was not evaluated; it did not find zero. For an incomplete one, only rules with a reported new finding: the count is a floor, not an evaluation.",
       "type": "array",
       "items": {
         "type": "object",
@@ -62,7 +62,7 @@
             "minimum": 0
           },
           "unknown_baseline_count": {
-            "description": "Findings whose baseline status is unknown. Above zero, the change is unknown for this rule.",
+            "description": "Findings that cannot be settled: the baseline status is missing, unknown or contradictory, or no canonical rule is named. Above zero, this observation is unknown for the rule.",
             "type": "integer",
             "minimum": 0
           }
@@ -73,19 +73,15 @@
   "if": {
     "properties": {
       "evaluation": {
-        "const": "complete"
+        "const": "not_scanned"
       }
     }
   },
   "then": {
     "properties": {
       "evaluator": {
-        "type": "string"
-      }
-    }
-  },
-  "else": {
-    "properties": {
+        "type": "null"
+      },
       "evaluated_rules": {
         "maxItems": 0
       }

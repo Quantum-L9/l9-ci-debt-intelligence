@@ -123,10 +123,12 @@ measurement:
     unknown_change:
       - not scanned
       - scanned incompletely
-      - a finding of unknown baseline status for the rule
+      - a finding of unknown or contradictory baseline status for the rule
+      - a new finding that names no canonical rule
       - rule not evaluated
       - deliveries that disagree
     unknown_behavior: counted as unknown, never as zero occurrences
+    unrecorded_evaluator_version: no comparison
     causal_claim: prohibited
 recommendations:
   states:

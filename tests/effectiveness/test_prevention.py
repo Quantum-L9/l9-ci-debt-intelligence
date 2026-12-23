@@ -208,6 +208,144 @@ class DeliveryTests(unittest.TestCase):
         self.assertNotEqual(one["measurement_id"], two["measurement_id"])
 
 
+class ConflictTests(unittest.TestCase):
+    """A conflict or an unrecorded value never becomes a zero."""
+
+    def assert_unknown(self, reason: str, *observations: dict[str, Any]) -> None:
+        for deliveries in (list(observations), list(observations)[::-1]):
+            for item in deliveries:
+                validator("change-observation").validate(item)
+            window = measure(deliveries)["before"]
+            self.assertEqual(0, window["changes_evaluated"])
+            self.assertEqual(1, window["unknown_reasons"][reason])
+
+    def test_a_partly_unknown_delivery_is_not_overruled_below_its_floor(self) -> None:
+        partly = observe(1, bundle("new", "unknown"))
+        self.assert_unknown("conflicting_deliveries", partly, observe(1, bundle()))
+        three = observe(1, bundle("new", "new", "new"))
+        self.assert_unknown("conflicting_deliveries", partly, three)
+
+    def test_a_rescan_can_settle_an_unknown_status_within_its_range(self) -> None:
+        partly = observe(1, bundle("new", "unknown"))
+        for statuses in (("new",), ("new", "new")):
+            window = measure([partly, observe(1, bundle(*statuses))])["before"]
+            self.assertEqual(len(statuses), window["new_occurrences"])
+
+    def test_an_incomplete_scan_that_saw_one_is_not_overruled_by_a_zero(self) -> None:
+        partial = observe(1, bundle("new", coverage="partial"))
+        self.assertEqual(1, partial["evaluated_rules"][0]["new_finding_count"])
+        self.assert_unknown("evaluation_incomplete", partial)
+        self.assert_unknown("conflicting_deliveries", partial, observe(1, bundle()))
+        settled = measure([partial, observe(1, bundle("new"))])["before"]
+        self.assertEqual(1, settled["new_occurrences"])
+
+    def test_duplicate_rule_rows_are_never_evaluated(self) -> None:
+        for count in (0, 1):
+            twice = observe(1, bundle("new"))
+            twice["evaluated_rules"].append(
+                {**twice["evaluated_rules"][0], "new_finding_count": count}
+            )
+            with self.subTest(count=count):
+                self.assert_unknown("conflicting_deliveries", twice)
+                self.assert_unknown(
+                    "conflicting_deliveries", twice, observe(1, bundle("new"))
+                )
+
+    def test_a_finding_classified_both_ways_is_unknown_in_any_order(self) -> None:
+        for statuses in (("new", "pre_existing"), ("pre_existing", "new")):
+            source = bundle("new")
+            source["classifications"] = [
+                {"finding_id": "f0", "baseline_status": status} for status in statuses
+            ]
+            with self.subTest(statuses=statuses):
+                self.assert_unknown("baseline_status_unknown", observe(1, source))
+
+    def test_findings_that_cannot_be_attributed_are_unknown(self) -> None:
+        unclassified = bundle("new")
+        unclassified["classifications"] = []
+        unmapped = bundle("new")
+        unmapped["findings"][0]["canonical_rule_id"] = None
+        orphan = bundle("new")
+        orphan["findings"] = []
+        repeated = bundle("pre_existing")
+        repeated["findings"] *= 2
+        for name, source in {
+            "no classification": unclassified,
+            "no canonical rule": unmapped,
+            "classification without its finding": orphan,
+            "one finding reported twice": repeated,
+        }.items():
+            with self.subTest(name):
+                self.assert_unknown("baseline_status_unknown", observe(1, source))
+
+    def test_an_old_finding_without_a_canonical_rule_changes_nothing(self) -> None:
+        source = bundle("pre_existing")
+        source["findings"][0]["canonical_rule_id"] = None
+        self.assertEqual(
+            1, measure([observe(1, source)])["before"]["changes_evaluated"]
+        )
+
+    def test_completeness_that_is_not_recorded_is_not_complete(self) -> None:
+        unrecorded = bundle()
+        del unrecorded["provider_failures"]
+        uncovered = bundle()
+        uncovered["providers"].append(
+            {"provider_id": "other", "provider_version": "1.0.0"}
+        )
+        for source in (unrecorded, uncovered):
+            with self.subTest(source=source):
+                self.assert_unknown("evaluation_incomplete", observe(1, source))
+
+    def test_counts_without_an_evaluated_change_are_null(self) -> None:
+        window = measure([observe(1, None)])["before"]
+        self.assertIsNone(window["new_occurrences"])
+        self.assertIsNone(window["changes_with_new_occurrence"])
+
+    def test_another_observation_schema_version_is_refused(self) -> None:
+        observation = observe(1, bundle())
+        observation["schema_version"] = "l9.change-observation/v2"
+        self.assertFalse(validator("change-observation").is_valid(observation))
+        with self.assertRaises(PreventionMeasurementError):
+            measure([observation])
+
+
+class EvaluatorTests(unittest.TestCase):
+    def test_an_unrecorded_version_is_null_and_rules_out_a_comparison(self) -> None:
+        missing = bundle()
+        del missing["providers"][0]["provider_version"]
+        placeholder = bundle()
+        placeholder["providers"][0]["provider_version"] = "unknown"
+        no_provider = bundle()
+        no_provider["providers"] = []
+        no_sdk = bundle()
+        no_sdk["SDK_version"] = ""
+        for source in (missing, placeholder, no_provider, no_sdk):
+            with self.subTest(source=source):
+                observation = observe(5000, source, merged_at=AFTER)
+                validator("change-observation").validate(observation)
+                self.assertIsNone(observation["evaluator"])
+                result = measure([*sample(MINIMUM, MINIMUM), observation])
+                self.assertEqual(
+                    {
+                        "state": "insufficient_evidence",
+                        "reasons": ["evaluator_not_recorded"],
+                        "minimum_evaluated_changes": MINIMUM,
+                        "rate_difference": None,
+                    },
+                    result["comparison"],
+                )
+                self.assertIsNone(result["evaluator"])
+
+    def test_every_reason_is_named(self) -> None:
+        source = bundle()
+        del source["providers"][0]["provider_version"]
+        self.assertEqual(
+            ["minimum_sample_not_reached", "evaluator_not_recorded"],
+            measure([observe(1, source)])["comparison"]["reasons"],
+        )
+        self.assertEqual([], measure(sample(MINIMUM, MINIMUM))["comparison"]["reasons"])
+
+
 class ComparisonTests(unittest.TestCase):
     def test_the_minimum_is_the_contract_value(self) -> None:
         contract = yaml.safe_load(

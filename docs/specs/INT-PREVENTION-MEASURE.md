@@ -22,7 +22,7 @@ so an old finding looks like activity. `prevention_ratio` cannot either: it coun
 |---|---|---|
 | 1 | One document per merged change | `schemas/intelligence/change-observation.schema.json`, `observe_change` |
 | 2 | Counts and rate per window | `prevention-measurement.schema.json`, `measure_prevention` |
-| 3 | Missing data is unknown; no evaluated change gives a null rate | `_judge`, `_window` |
+| 3 | Missing data is unknown; no evaluated change gives a null rate | `_count_findings`, `_judge`, `_window` |
 | 4 | Comparison only with 20 evaluated changes in each window | `comparison`, `MINIMUM_RULE_SAMPLE`, tested equal to the contract |
 | 5 | No cause; exposure, other changes and window length named | `LIMITATIONS`, in every result |
 | 6 | One change once, any order, content-addressed | `change_identity`, `_reduce`, `measurement_id` |
@@ -35,14 +35,25 @@ so an old finding looks like activity. `prevention_ratio` cannot either: it coun
 - **Ship time belongs to the after-window.** The windows are half-open.
 - **A change is a pull request.** Its identity is the repository pseudonym and the pull request number,
   so a merge commit and a squashed commit of it are the same change.
-- **Several deliveries of one change.** An evaluated delivery outranks an unknown one, because a rescan
-  can supply what a failed scan missed. Evaluated deliveries that disagree make the change unknown.
-  The merge time is the earliest one reported.
+- **Several deliveries of one change.** Each delivery allows a range of counts: an exact one, a floor from an
+  incomplete scan that saw a new finding, a range when a status is unresolved, or anything when it says
+  nothing about the rule. The change is evaluated only when a delivery gives an exact count and every other
+  delivery allows it. So a rescan can supply what a failed scan missed, but a zero never overrules a reported
+  occurrence (CTO REMEDIATE LRN-D10). A delivery that contradicts itself allows nothing. The merge time is
+  the earliest one reported.
+- **A finding is new or pre-existing only when nothing contradicts it.** Two different classifications, a
+  missing one, a finding reported twice, a classification without its finding, and a new finding without a
+  canonical rule are all unknown. The last two could belong to any rule, so they are unknown for each
+  declared rule. A run that includes the community registry rules, which have no canonical rule, will
+  therefore have more unknown changes; use the `l9-baseline` profile.
+- **What a bundle does not record is not assumed.** Without a list of provider failures, or with fewer
+  coverage entries than providers, the evaluation is incomplete.
 - **One evaluator per measurement.** The observation records the SDK and Semgrep versions, and
   observations from different versions are refused. The contract prohibits comparing different outcome
-  definitions (`drift.prohibition`), and a rule can change between SDK releases.
-- **`new_occurrences` is a count over evaluated changes only.** With no evaluated change it is 0 and
-  the rate is null.
+  definitions (`drift.prohibition`), and a rule can change between SDK releases. A version that was not
+  recorded is null, and rules out a comparison: `comparison.reasons` then names `evaluator_not_recorded`.
+- **Counts cover evaluated changes only.** With no evaluated change, the two occurrence counts and the rate
+  are null.
 
 ## Two places where the brief and the SDK differ
 

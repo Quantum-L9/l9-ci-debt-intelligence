@@ -34,6 +34,7 @@
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
     },
     "evaluator": {
+      "description": "Null when no change was evaluated or a version was not recorded.",
       "type": ["string", "null"],
       "pattern": "^[A-Za-z0-9._@+-]+$"
     },
@@ -51,10 +52,23 @@
     "comparison": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "minimum_evaluated_changes", "rate_difference"],
+      "required": [
+        "state",
+        "reasons",
+        "minimum_evaluated_changes",
+        "rate_difference"
+      ],
       "properties": {
         "state": {
           "enum": ["insufficient_evidence", "compared"]
+        },
+        "reasons": {
+          "description": "Why the windows are not compared; empty when they are.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["minimum_sample_not_reached", "evaluator_not_recorded"]
+          }
         },
         "minimum_evaluated_changes": {
           "type": "integer",
@@ -74,6 +88,9 @@
       },
       "then": {
         "properties": {
+          "reasons": {
+            "maxItems": 0
+          },
           "rate_difference": {
             "type": "number"
           }
@@ -81,6 +98,9 @@
       },
       "else": {
         "properties": {
+          "reasons": {
+            "minItems": 1
+          },
           "rate_difference": {
             "type": "null"
           }
@@ -153,12 +173,14 @@
           }
         },
         "changes_with_new_occurrence": {
-          "description": "Over evaluated changes only.",
-          "$ref": "#/$defs/count"
+          "description": "Over evaluated changes only; null when no change was evaluated.",
+          "type": ["integer", "null"],
+          "minimum": 0
         },
         "new_occurrences": {
-          "description": "Over evaluated changes only.",
-          "$ref": "#/$defs/count"
+          "description": "Over evaluated changes only; null when no change was evaluated.",
+          "type": ["integer", "null"],
+          "minimum": 0
         },
         "new_occurrences_per_100_evaluated_changes": {
           "description": "Null when no change was evaluated.",

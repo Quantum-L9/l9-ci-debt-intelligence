@@ -34,9 +34,10 @@ findings at its first parent)`. It misses a change that removes one occurrence a
   finding. Six of them, with eight of the nine findings, add no broad handler line and leave the rule's total
   unchanged: they edit `try` blocks that already had a broad handler. The seventh adds a new handler. Two of
   the seven were read in full, below; the others were judged from their diff lines and totals.
-- **A second method gives the same answer.** The Python diff of each of the 255 changes was searched for
-  added lines with a bare `except`, `Exception` or `BaseException`. Exactly one change adds such a line: the
-  one with a lower bound of 1.
+- **A second method gives the same answer.** The added lines of each of the 255 Python diffs were searched
+  for a broad handler. Exactly one change adds one in code: the one with a lower bound of 1. A plain text
+  search finds five changes; the other four have the words only in strings and comments. The auditor of the
+  pull request compared syntax trees independently and found the same 9, 7 and 1.
 - **Half of the changes touch no Python.** 126 of the 249 before-changes and 3 of the 6 after-changes modify a
   Python file. The others are evaluated and count in the denominator, but could not have added an occurrence.
 
@@ -72,10 +73,10 @@ The contract's minimum of 20 evaluated changes cannot show prevention at a rate 
 ## Hand-checked changes
 
 - **A counted new occurrence (`new` 1, net 1).** A pull request adds a test-support file that its parent does
-  not have. In it, a call that checks a public key is wrapped in `try`, and `except Exception as error`
+  not have. In it, a call that checks a public key is wrapped in `try`, and a broad handler
   re-raises a configuration error with the original as its cause. The handler did not exist before.
-- **An edited old occurrence (`new` 1, net 0).** A pull request improves a rollback loop. The handler
-  `except Exception as error` is unchanged and present in the parent. The change adds two lines to the
+- **An edited old occurrence (`new` 1, net 0).** A pull request improves a rollback loop. The broad
+  handler clause is unchanged and present in the parent. The change adds two lines to the
   handler's body, one that notes the path that failed and one that keeps the original for a retry. The
   matched code differs, so the SDK reports `new`. No handler was added. This is why `new` is an upper bound.
 
@@ -113,11 +114,15 @@ l9-ci semgrep run --language python --profile l9-baseline --required \
 
 The `l9-baseline` profile runs the packaged L9 rules without the community registry rules, which this rule
 does not need. `--required` scans every tracked file in the SDK's declared scope, tests included, and ignores
-inline suppressions. Each scan had a limit of 180 s inside a limit of 420 s for the command, with four at a
+inline suppressions. Each scan had a limit of 180 s inside a limit of 420 s for the command, with up to four at a
 time. None timed out or failed.
 
 The rule is taken as evaluated because `semgrep compose` lists it in the rulepack and each bundle reports
 complete coverage with no provider failure. The bundle does not name the rules that ran.
+
+The audit of the pull request found that the module could count conflicting data as zero. After the fix the
+same 255 bundles were measured again, with the same result. None of them holds a duplicate or missing
+classification, a finding without a canonical rule, a provider failure or an unrecorded version.
 
 ## Limitations
 
