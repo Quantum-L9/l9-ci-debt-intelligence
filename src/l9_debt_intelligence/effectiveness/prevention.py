@@ -52,6 +52,9 @@ LIMITATIONS = (
     "are not controlled for",
     "the before-window and the after-window can have unequal lengths; compare "
     "rates per evaluated change, not counts",
+    "reaching the minimum sample is not evidence that the rule works: when new "
+    "occurrences were rare before the ship time, a window of that size is likely "
+    "to hold none either way",
     "an occurrence is new when the producer's baseline does not hold the same "
     "matched code, so editing the code inside an existing occurrence counts as "
     "a new occurrence",

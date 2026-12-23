@@ -30,21 +30,41 @@ findings at its first parent)`. It misses a change that removes one occurrence a
 
 ## What the numbers support
 
-- **New occurrences were already rare before the rule shipped.** All seven changes with a `new` finding were
-  read by hand. Eight of the nine findings are edits inside `try` blocks that already had a broad handler.
-  One is a new handler.
+- **New occurrences were already rare before the rule shipped.** Seven changes have a `new`
+  finding. Six of them, with eight of the nine findings, add no broad handler line and leave the rule's total
+  unchanged: they edit `try` blocks that already had a broad handler. The seventh adds a new handler. Two of
+  the seven were read in full, below; the others were judged from their diff lines and totals.
 - **A second method gives the same answer.** The Python diff of each of the 255 changes was searched for
   added lines with a bare `except`, `Exception` or `BaseException`. Exactly one change adds such a line: the
   one with a lower bound of 1.
 - **Half of the changes touch no Python.** 126 of the 249 before-changes and 3 of the 6 after-changes modify a
   Python file. The others are evaluated and count in the denominator, but could not have added an occurrence.
-- **Twenty after-changes will satisfy the contract but will say little.** At the before-rates, 20 changes
-  are expected to bring 0.7 occurrences (upper) or 0.08 (lower). Zero occurrences in 20 changes would be the
-  likely outcome with or without the rule.
+
+## What it would take
+
+The contract's minimum of 20 evaluated changes cannot show prevention at a rate this low.
+
+| | Lower bound | Upper bound |
+|---|---|---|
+| Before the ship time | 1 in 249 changes, 0.40 per 100 | 9 in 249 changes, 3.61 per 100 |
+| Chance of zero in the next 20 changes if nothing changed | about 92% | about 48%; 57% counted per change |
+| Evaluated changes, all with zero, needed to exclude the before-rate at 95% | about 750 | about 83; 106 counted per change |
+| The same in days, at the before-window's 17.8 merged changes a day | about 42 | about 5; 6 |
+
+- **Reaching 20 proves nothing by itself.** It takes about a day. A state other than `insufficient_evidence` at
+  20 changes means only that the contract's minimum was reached, not that the rule works.
+- **Two figures for the upper bound.** The first treats the nine occurrences as independent. They came in seven
+  changes, so the second counts changes with an occurrence (7 in 249) and is the more careful one.
+- **These are best cases.** They take the before-rate as exact and assume that not one occurrence arrives. The
+  lower rate rests on a single event, so its real value is very uncertain.
+- **Scope is the cheapest lever.** This measurement covers eight loop repositories. The published rule has
+  findings in 25 repositories, so a wider scope brings evidence sooner.
+- **Follow-up decision for the contract's owner:** whether the minimum sample for this measurement should
+  depend on the before-rate. This lane changes no existing contract value.
 
 ## What is missing
 
-1. At least 14 more evaluated changes after the ship time, and far more than that for a rate this low.
+1. At least 14 more evaluated changes after the ship time to reach the minimum, and far more to show anything.
 2. Exposure. The release is on the experimental channel only, which only hosted Claude Code follows.
    Whether any of the 6 after-changes was written on a surface with the pack installed is not recorded.
 3. Repositories outside the eight loop repositories. They were not measured.

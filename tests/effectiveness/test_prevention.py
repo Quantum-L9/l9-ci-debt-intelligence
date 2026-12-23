@@ -265,6 +265,7 @@ class ComparisonTests(unittest.TestCase):
             "which surfaces received the pack",
             "other changes in the period",
             "unequal lengths",
+            "reaching the minimum sample is not evidence",
             "editing the code inside an existing occurrence",
         ):
             with self.subTest(phrase=phrase):

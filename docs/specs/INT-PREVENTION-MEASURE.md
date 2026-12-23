@@ -58,6 +58,13 @@ so an old finding looks like activity. `prevention_ratio` cannot either: it coun
    LRN-A3). The lower bound is not a schema field: it needs the total at the parent, which an observation of
    one change does not hold.
 
+## Follow-up decision for the contract's owner
+
+The minimum of 20 evaluated changes is the contract's, unchanged (LRN-4). It cannot show prevention when new
+occurrences are rare. The first measurement found 0.4 to 3.6 per 100 changes before the ship time, so zero in
+20 is a likely result either way (CTO DIRECTIVE LRN-D5). Every result carries this as a limitation. Whether
+the minimum should depend on the before-rate is the contract owner's decision.
+
 ## Not in this lane
 
 No command-line entry (`cli.py` is held by #186), no workflow or schedule, no storage of observations, no
