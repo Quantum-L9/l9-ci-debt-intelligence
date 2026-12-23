@@ -111,6 +111,23 @@ measurement:
     - unknown_ratio
     - p95_latency_ms
     - coverage_ratio
+  merged_change_prevention:
+    question: >
+      How many new occurrences of a rule's defect arrive in merged changes,
+      before and after the rule shipped.
+    observation_schema: l9.change-observation/v1
+    measurement_schema: l9.prevention-measurement/v1
+    minimum_sample: rule_recommendation, in each window
+    unit: new occurrences per 100 evaluated changes
+    window_boundary: a change merged exactly at the ship time is in the after-window
+    unknown_change:
+      - not scanned
+      - scanned incompletely
+      - a finding of unknown baseline status for the rule
+      - rule not evaluated
+      - deliveries that disagree
+    unknown_behavior: counted as unknown, never as zero occurrences
+    causal_claim: prohibited
 recommendations:
   states:
     - insufficient_evidence

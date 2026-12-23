@@ -1,0 +1,62 @@
+Brief-SHA256: 30d906569fc9654ba445b0e062fc452697481a90499157ca6c3e22b1e6e911f7
+
+# INT-PREVENTION-MEASURE — new occurrences in merged changes, before and after a rule shipped
+
+- **Authority:** lane L2-PREVENTION-MEASURE of campaign OVERNIGHT-2026-12-23-LEARNING, CTO decisions
+  LRN-3 and LRN-4, master rulings M-ANS-ON-1 and M-ANS-ON-2.
+- **Base:** `main` at `8731d83a38d3aac7565c81195174b0700ea50239`.
+- **Projection:** `l9.projection/coding-agent-execution@1`, ADMITTED_AND_CURRENT, bundle `@acbd296b0714`.
+
+## The number
+
+New occurrences of one rule's defect per 100 evaluated merged changes, in the window before the rule
+shipped and in the window after it. The nightly corpus cannot give this: it is a census of whole trees,
+so an old finding looks like activity. `prevention_ratio` cannot either: it counts editor events.
+
+"New" is the SDK's word. `l9-ci semgrep run --baseline-commit` classifies each finding as `new`,
+`pre_existing` or `unknown` (l9-ci-sdk ADR 0023). Nothing here scans, or reads a Semgrep report.
+
+## Contract
+
+| # | Criterion | Where |
+|---|---|---|
+| 1 | One document per merged change | `schemas/intelligence/change-observation.schema.json`, `observe_change` |
+| 2 | Counts and rate per window | `prevention-measurement.schema.json`, `measure_prevention` |
+| 3 | Missing data is unknown; no evaluated change gives a null rate | `_judge`, `_window` |
+| 4 | Comparison only with 20 evaluated changes in each window | `comparison`, `MINIMUM_RULE_SAMPLE`, tested equal to the contract |
+| 5 | No cause; exposure, other changes and window length named | `LIMITATIONS`, in every result |
+| 6 | One change once, any order, content-addressed | `change_identity`, `_reduce`, `measurement_id` |
+| 7 | No repository name, path, author or source text | closed schemas and `PrivacyTests` |
+| 8, 9 | First measurement and two hand-checked changes | `docs/evidence/INT-PREVENTION-MEASURE-2026-12-23.md` |
+| 10 | Every unknown case, both sides of the minimum, ship time, duplicates, order | `tests/effectiveness/test_prevention.py` |
+
+## Decisions
+
+- **Ship time belongs to the after-window.** The windows are half-open.
+- **A change is a pull request.** Its identity is the repository pseudonym and the pull request number,
+  so a merge commit and a squashed commit of it are the same change.
+- **Several deliveries of one change.** An evaluated delivery outranks an unknown one, because a rescan
+  can supply what a failed scan missed. Evaluated deliveries that disagree make the change unknown.
+  The merge time is the earliest one reported.
+- **One evaluator per measurement.** The observation records the SDK and Semgrep versions, and
+  observations from different versions are refused. The contract prohibits comparing different outcome
+  definitions (`drift.prohibition`), and a rule can change between SDK releases.
+- **`new_occurrences` is a count over evaluated changes only.** With no evaluated change it is 0 and
+  the rate is null.
+
+## Two places where the brief and the SDK differ
+
+1. **The finding bundle does not list the rules that ran.** SDK 2.5.0 reports `evaluated_rules` only
+   from `evaluate_source` (one document in memory, no baseline), not from `semgrep run`. So a rule counts
+   as evaluated when `l9-ci semgrep compose` lists it in the packaged rulepack that the run used and the
+   bundle reports complete coverage with no provider failure.
+2. **An edited occurrence is classified as `new`.** The finding of `L9-PYTHON-BROAD-EXCEPT` covers the
+   whole `try` statement, and Semgrep's baseline compares the matched code. Changing one line inside an
+   old `try` block therefore reports a new finding. Moving or renaming it does not. The count is
+   "new or edited occurrences" and overstates new ones. Every result says so in its limitations, and the
+   evidence document bounds the size of the effect.
+
+## Not in this lane
+
+No command-line entry (`cli.py` is held by #186), no workflow or schedule, no storage of observations, no
+write to the corpus. Nothing here promotes a rule or recommends anything.

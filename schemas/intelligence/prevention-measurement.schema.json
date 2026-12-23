@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/prevention-measurement/v1",
+  "title": "L9 Prevention Measurement",
+  "description": "New occurrences of one rule's defect in merged changes before and after the rule shipped. Aggregate only: no repository or change identity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "measurement_id",
+    "canonical_rule_id",
+    "shipped_at",
+    "evaluator",
+    "observation_set_hash",
+    "before",
+    "after",
+    "comparison",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "l9.prevention-measurement/v1"
+    },
+    "measurement_id": {
+      "type": "string",
+      "pattern": "^prevention_[0-9a-f]{64}$"
+    },
+    "canonical_rule_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "shipped_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "evaluator": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._@+-]+$"
+    },
+    "observation_set_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "before": {
+      "$ref": "#/$defs/window"
+    },
+    "after": {
+      "description": "Includes a change merged exactly at the ship time.",
+      "$ref": "#/$defs/window"
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "minimum_evaluated_changes", "rate_difference"],
+      "properties": {
+        "state": {
+          "enum": ["insufficient_evidence", "compared"]
+        },
+        "minimum_evaluated_changes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rate_difference": {
+          "description": "After-rate minus before-rate, in new occurrences per 100 evaluated changes. A difference, not an effect.",
+          "type": ["number", "null"]
+        }
+      },
+      "if": {
+        "properties": {
+          "state": {
+            "const": "compared"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "rate_difference": {
+            "type": "number"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "rate_difference": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "changes_observed",
+        "changes_evaluated",
+        "changes_unknown",
+        "unknown_reasons",
+        "changes_with_new_occurrence",
+        "new_occurrences",
+        "new_occurrences_per_100_evaluated_changes"
+      ],
+      "properties": {
+        "changes_observed": {
+          "$ref": "#/$defs/count"
+        },
+        "changes_evaluated": {
+          "$ref": "#/$defs/count"
+        },
+        "changes_unknown": {
+          "$ref": "#/$defs/count"
+        },
+        "unknown_reasons": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "conflicting_deliveries",
+            "baseline_status_unknown",
+            "rule_not_evaluated",
+            "evaluation_incomplete",
+            "not_scanned"
+          ],
+          "properties": {
+            "conflicting_deliveries": {
+              "$ref": "#/$defs/count"
+            },
+            "baseline_status_unknown": {
+              "$ref": "#/$defs/count"
+            },
+            "rule_not_evaluated": {
+              "$ref": "#/$defs/count"
+            },
+            "evaluation_incomplete": {
+              "$ref": "#/$defs/count"
+            },
+            "not_scanned": {
+              "$ref": "#/$defs/count"
+            }
+          }
+        },
+        "changes_with_new_occurrence": {
+          "description": "Over evaluated changes only.",
+          "$ref": "#/$defs/count"
+        },
+        "new_occurrences": {
+          "description": "Over evaluated changes only.",
+          "$ref": "#/$defs/count"
+        },
+        "new_occurrences_per_100_evaluated_changes": {
+          "description": "Null when no change was evaluated.",
+          "type": ["number", "null"],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
