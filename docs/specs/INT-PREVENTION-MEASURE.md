@@ -53,8 +53,10 @@ so an old finding looks like activity. `prevention_ratio` cannot either: it coun
 2. **An edited occurrence is classified as `new`.** The finding of `L9-PYTHON-BROAD-EXCEPT` covers the
    whole `try` statement, and Semgrep's baseline compares the matched code. Changing one line inside an
    old `try` block therefore reports a new finding. Moving or renaming it does not. The count is
-   "new or edited occurrences" and overstates new ones. Every result says so in its limitations, and the
-   evidence document bounds the size of the effect.
+   an upper bound: "new or edited occurrences". Every result says so in its limitations, and the
+   evidence document adds a lower bound per window, the net increase of the rule's findings (CTO ANSWER
+   LRN-A3). The lower bound is not a schema field: it needs the total at the parent, which an observation of
+   one change does not hold.
 
 ## Not in this lane
 
