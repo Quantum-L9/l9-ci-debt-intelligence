@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/publication-gate-report/v1",
+  "title": "Defense-pack publication gate report",
+  "description": "How each publication gate was decided and on what evidence. Written beside the publication manifest whether the publication was permitted or refused. It carries no absolute path, corpus record, repository identity or secret.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pack_id",
+    "pack_version",
+    "archive_sha256",
+    "channel",
+    "decision",
+    "gates"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "l9.defense-publication-gate-report/v1"
+    },
+    "pack_id": {
+      "type": ["string", "null"],
+      "pattern": "^pack_[0-9a-f]{64}$"
+    },
+    "pack_version": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?$"
+    },
+    "archive_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "channel": {
+      "enum": ["experimental", "shadow", "stable"]
+    },
+    "decision": {
+      "enum": ["permitted", "refused"]
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_valid",
+        "deterministic_build",
+        "corpus_snapshot_pinned",
+        "compiler_version_pinned",
+        "leverage_threshold_met",
+        "false_positive_budget_met",
+        "compatibility_tested",
+        "regression_tests_passed",
+        "signature_verified",
+        "rollback_available"
+      ],
+      "properties": {
+        "schema_valid": { "$ref": "#/$defs/evaluation" },
+        "deterministic_build": { "$ref": "#/$defs/evaluation" },
+        "corpus_snapshot_pinned": { "$ref": "#/$defs/evaluation" },
+        "compiler_version_pinned": { "$ref": "#/$defs/evaluation" },
+        "leverage_threshold_met": { "$ref": "#/$defs/evaluation" },
+        "false_positive_budget_met": { "$ref": "#/$defs/evaluation" },
+        "compatibility_tested": { "$ref": "#/$defs/evaluation" },
+        "regression_tests_passed": { "$ref": "#/$defs/evaluation" },
+        "signature_verified": { "$ref": "#/$defs/evaluation" },
+        "rollback_available": { "$ref": "#/$defs/evaluation" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "decision": { "const": "permitted" } }
+      },
+      "then": {
+        "properties": {
+          "pack_id": { "type": "string" },
+          "pack_version": { "type": "string" },
+          "archive_sha256": { "type": "string" },
+          "gates": {
+            "additionalProperties": {
+              "properties": { "status": { "const": "met" } }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reasons", "evidence", "not_claimed"],
+      "properties": {
+        "status": {
+          "enum": ["met", "not_met", "unknown"]
+        },
+        "reasons": {
+          "description": "Why the gate is not met or unknown. Empty when it is met.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "evidence": {
+          "description": "The values the decision was made on.",
+          "type": "object"
+        },
+        "not_claimed": {
+          "description": "What this gate does not prove, even when it is met.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "if": {
+        "properties": { "status": { "const": "met" } }
+      },
+      "then": {
+        "properties": { "reasons": { "maxItems": 0 } }
+      },
+      "else": {
+        "properties": { "reasons": { "minItems": 1 } }
+      }
+    }
+  }
+}

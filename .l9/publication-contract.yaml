@@ -144,6 +144,72 @@ publication_gates:
   - regression_tests_passed
   - signature_verified
   - rollback_available
+gate_evidence:
+  outcomes:
+    met: the evidence was read and satisfies the criterion
+    not_met: the evidence contradicts the criterion
+    unknown: the evidence is missing, unreadable or malformed
+  rules:
+    - Every gate is evaluated from evidence. None is recorded as a constant.
+    - A manifest is written only when all ten gates are met.
+    - The private key is not read until the eight gates that need no signature are met.
+    - Compiled evidence counts only when the compilation verifies again and its manifest covers the file.
+  report:
+    protocol: l9.defense-publication-gate-report/v1
+    schema: schemas/intelligence/publication-gate-report.schema.json
+    location: beside the publication manifest, as <manifest stem>.gate-report.json
+    written_on:
+      - permitted
+      - refused
+  gates:
+    schema_valid:
+      reads: [defense-pack.json, compatibility.json, checksums.json, publication manifest]
+      met_when: each document validates against its schema in schemas/intelligence
+    deterministic_build:
+      reads: [build result, pack archive, compilation]
+      met_when: a second assembly in another directory gives the same archive SHA-256
+    corpus_snapshot_pinned:
+      reads: [defense-pack.json, compiler manifest]
+      met_when: the pack, every rule's lineage and the compilation name one snapshot
+    compiler_version_pinned:
+      reads: [defense-pack.json, compiler manifest]
+      met_when: the pack and the compilation name one compiler version
+    leverage_threshold_met:
+      reads: [defense-pack.json, candidates.json]
+      met_when: every packed score equals the compiled one and reaches the threshold
+      threshold: compiler-contract.yaml scoring.thresholds.promotion_eligible
+    false_positive_budget_met:
+      reads: [candidates.json]
+      met_when: every packed rule's false-positive ratio is known and below the budget
+      budget: >-
+        effectiveness-contract.yaml
+        recommendations.default_thresholds.false_positive_ratio.rollback
+      limitation: >-
+        A false_positive_safety of 0 means an unknown ratio or 100 percent. The
+        gate is then unknown, because the evidence does not say which.
+    compatibility_tested:
+      reads: [defense-pack.json, semgrep-references]
+      met_when: >-
+        an SDK inside the declared range executed every packed rule's held-out
+        fixtures
+      not_tested:
+        - Core consumer contract
+        - language-server consumer contract
+        - platforms
+    regression_tests_passed:
+      reads: [regression-results.json]
+      met_when: >-
+        every packed rule has a positive and a negative fixture, and all of its
+        fixtures passed
+    signature_verified:
+      reads: [pack archive, publication manifest]
+      met_when: >-
+        the manifest's signature verifies with the manifest's public key against
+        the archive read back from disk
+    rollback_available:
+      reads: [previous publication manifest]
+      met_when: a previous manifest was supplied with a version and a digest
+      channels: all
 channels:
   allowed:
     - experimental
