@@ -191,7 +191,7 @@ gate_evidence:
       reads: [defense-pack.json, semgrep-references]
       met_when: >-
         an SDK inside the declared range executed every packed rule's held-out
-        fixtures
+        fixtures, the record names that rule, and none of them failed
       not_tested:
         - Core consumer contract
         - language-server consumer contract
@@ -199,8 +199,9 @@ gate_evidence:
     regression_tests_passed:
       reads: [regression-results.json]
       met_when: >-
-        every packed rule has a positive and a negative fixture, and all of its
-        fixtures passed
+        every packed rule has a positive fixture that expects a match and a
+        negative one that expects none, each result names that rule, and all of
+        its fixtures passed
     signature_verified:
       reads: [pack archive, publication manifest]
       met_when: >-
@@ -208,7 +209,9 @@ gate_evidence:
         the archive read back from disk
     rollback_available:
       reads: [previous publication manifest]
-      met_when: a previous manifest was supplied with a version and a digest
+      met_when: >-
+        a previous manifest was supplied with a version, a digest and a
+        signature. The signature is present, not verified
       channels: all
 channels:
   allowed:

@@ -41,10 +41,10 @@ report in every case, and the manifest only when all ten gates are `met`.
 | 6 | Snapshot and compiler version equal the re-verified compilation's, never empty | `evaluate_corpus_snapshot_pinned`, `evaluate_compiler_version_pinned` |
 | 7 | Packed score equals the compiled one and reaches the contract threshold | `evaluate_leverage_threshold_met` |
 | 8 | False-positive ratio known and below the contract's rollback threshold | `evaluate_false_positive_budget_met` |
-| 9 | A positive and a negative fixture per rule, all `passed` | `evaluate_regression_tests_passed` |
-| 10 | Held-out fixtures executed by an SDK inside the declared range; untested parts listed | `evaluate_compatibility_tested` |
+| 9 | A positive fixture that expects a match and a negative one that expects none per rule, each result naming that rule, all `passed` | `evaluate_regression_tests_passed` |
+| 10 | Held-out fixtures executed, and none failed, by an SDK inside the declared range, in a record that names the rule; untested parts listed | `evaluate_compatibility_tested` |
 | 11 | Signature verified against the archive read back from disk | `evaluate_signature_verified` |
-| 12 | A previous manifest with version and digest, on every channel | `evaluate_rollback_available` |
+| 12 | A previous manifest with version, digest and signature, on every channel | `evaluate_rollback_available` |
 | 13 | Gate report on refusal and on success, with its own schema | `gate_report`; `publication-gate-report.schema.json` |
 | 14 | `l9.defense-publication/v1` keeps its shape | `publisher.py` `_manifest` |
 | 15 | Each gate tested in both directions through `sign_publication` | `tests/publication/test_publication_gates.py` |
@@ -62,9 +62,13 @@ report in every case, and the manifest only when all ten gates are `met`.
   manifest leaves out is present but unverified, so it is refused.
 - **No previous manifest is `not_met`; an unusable one is `unknown`.** A previous manifest that names
   this same archive is `not_met`.
-- **`previous_pack_signature`.** The contract's `rollback.required` lists it and the manifest has no
-  field for it. The report records whether the previous manifest carries a signature; it does not decide
-  the gate, as criterion 12 names version and digest only.
+- **`previous_pack_signature`.** The contract's `rollback.required` names it beside the version and the
+  digest, so the gate checks all three (CTO ruling LRN-D7a, after the audit of `3b9cb954`). It checks that
+  the previous manifest carries a signature. It does not verify it, and the report says so.
+- **Evidence must name its subject.** An execution record or a regression result that names another
+  candidate or rule is not evidence about the packed rule, so the gate is `unknown`.
+- **A failed held-out result refuses the pack.** The execution record and `regression-results.json` are
+  separate documents, so `compatibility_tested` is `not_met` on a failure recorded only in the first.
 - **`verify_publication` refuses a manifest that omits a gate.** Before, it checked only the gates that
   were present, so an empty set passed.
 - **The report never quotes an error or an unrecognised value.** Error texts carry paths. A value that

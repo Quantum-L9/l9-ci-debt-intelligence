@@ -85,6 +85,7 @@ _UNREADABLE = (
     LookupError,
     TypeError,
     AttributeError,
+    RecursionError,
     yaml.YAMLError,
 )
 
@@ -608,6 +609,12 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
             except _UNREADABLE:
                 missing.append(f"{candidate} has a malformed execution record")
                 continue
+            # The record is found by file name, which does not say what it is of.
+            if reference.get("candidate_id") != candidate_id or reference.get(
+                "canonical_rule_id"
+            ) != rule.get("canonical_rule_id"):
+                missing.append(f"{candidate} has the execution record of another rule")
+                continue
             ran = [
                 item
                 for item in results
@@ -617,6 +624,15 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
             row["held_out_executed"] = len(ran)
             if not results or len(ran) != len(results):
                 missing.append(f"{candidate} has held-out fixtures nothing executed")
+            # `regression-results.json` is another document, so no other gate
+            # sees a failure recorded only here.
+            if any(item.get("status") == "failed" for item in results):
+                contradicted.append(f"{candidate} failed a held-out fixture")
+            if any(_unshown_pass(item) for item in results):
+                missing.append(
+                    f"{candidate} has a passed held-out fixture whose observation "
+                    "does not show it"
+                )
             version = executed.get("version") if isinstance(executed, dict) else None
             if version is None or executed.get("package") != SDK_PACKAGE:
                 missing.append(f"{candidate} records no executed SDK version")
@@ -658,6 +674,18 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
     return _evaluate(evaluate)
 
 
+def _unshown_pass(item: dict[str, Any]) -> bool:
+    """A result marked passed although it did not observe what it expected."""
+    return item.get("status") == "passed" and (
+        not isinstance(item.get("observed"), bool)
+        or item["observed"] is not item.get("expected")
+    )
+
+
+#: Whether a fixture of each class must be reported by the rule.
+_FIXTURE_EXPECTS_MATCH = {"positive_fixture": True, "negative_fixture": False}
+
+
 def evaluate_regression_tests_passed(evidence: PublicationEvidence) -> GateEvaluation:
     """Every packed rule has positive and negative fixtures, all passed."""
 
@@ -671,11 +699,18 @@ def evaluate_regression_tests_passed(evidence: PublicationEvidence) -> GateEvalu
         rows = []
         for rule in evidence.rules:
             candidate = _token(rule["candidate_id"])
-            own = [
+            named = [
                 item
                 for item in results
                 if item.get("candidate_id") == rule["candidate_id"]
             ]
+            own = [
+                item
+                for item in named
+                if item.get("canonical_rule_id") == rule.get("canonical_rule_id")
+            ]
+            if len(own) != len(named):
+                missing.append(f"{candidate} has a result of another rule")
             classes = [item.get("fixture_class") for item in own]
             statuses = [item.get("status") for item in own]
             rows.append(
@@ -687,21 +722,22 @@ def evaluate_regression_tests_passed(evidence: PublicationEvidence) -> GateEvalu
                     "failed": statuses.count("failed"),
                 }
             )
-            for fixture_class in ("positive_fixture", "negative_fixture"):
+            for fixture_class, expected in _FIXTURE_EXPECTS_MATCH.items():
                 if fixture_class not in classes:
                     missing.append(f"{candidate} has no {fixture_class} result")
+                if any(
+                    item.get("fixture_class") == fixture_class
+                    and item.get("expected") is not expected
+                    for item in own
+                ):
+                    missing.append(
+                        f"{candidate} has a {fixture_class} that expects the opposite"
+                    )
             if "failed" in statuses:
                 contradicted.append(f"{candidate} has a failed fixture")
             if any(status not in ("passed", "failed") for status in statuses):
                 missing.append(f"{candidate} has a fixture that was not run")
-            if any(
-                item.get("status") == "passed"
-                and (
-                    not isinstance(item.get("observed"), bool)
-                    or item["observed"] is not item.get("expected")
-                )
-                for item in own
-            ):
+            if any(_unshown_pass(item) for item in own):
                 missing.append(
                     f"{candidate} has a passed fixture whose observation does not "
                     "show it"
@@ -764,14 +800,16 @@ def evaluate_rollback_available(
             missing.append("the previous manifest has no archive digest")
         elif digest == evidence.archive_sha256:
             contradicted.append("the previous pack is this pack")
+        signed = _text(previous.get("signature")) is not None
+        if not signed:
+            missing.append("the previous manifest has no signature")
         return _decide(
             contradicted=contradicted,
             missing=missing,
             evidence={
                 "previous_pack_version": version,
                 "previous_pack_sha256": digest,
-                "previous_signature_present": _text(previous.get("signature"))
-                is not None,
+                "previous_signature_present": signed,
             },
             not_claimed=(
                 "the previous archive was not fetched and its signature was not "

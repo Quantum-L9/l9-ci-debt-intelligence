@@ -350,14 +350,23 @@ class SchemaValidTests(GateCase):
 
     def test_a_missing_or_malformed_document_is_unknown(self) -> None:
         for name in gates.PACK_DOCUMENTS:
-            for content in (None, b"{", b"[]", b"\xff"):
-                with self.subTest(document=name, content=content):
+            for content in (None, b"{", b"[]", b"\xff", b"[" * 200_000):
+                with self.subTest(document=name, content=content and content[:4]):
                     self.setUp()
                     (self.pack / name).unlink()
                     if content is not None:
                         (self.pack / name).write_bytes(content)
                     evaluation = self.assert_refused("schema_valid", "unknown")
                     self.assertIn(name, " ".join(evaluation["reasons"]))
+
+    def test_an_invalid_pack_is_refused_before_the_key_is_used(self) -> None:
+        # Assembled this way, so every other gate that needs no signature is met.
+        declared = _read(ROOT / ".l9/default-compatibility.json")
+        self.assemble({**declared, "undeclared": 1})
+        with unittest.mock.patch.object(publisher, "sign_digest") as sign:
+            self.assert_refused("schema_valid", "not_met")
+        sign.assert_not_called()
+        self.assert_only()
 
     def test_a_missing_schema_is_unknown(self) -> None:
         with unittest.mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
@@ -561,6 +570,21 @@ class LeverageTests(GateCase):
                     self.candidate(lambda row, s=score: row.update(score=s))
                 self.assert_refused("leverage_threshold_met", "unknown")
 
+    def test_a_repeated_candidate_in_the_catalog_is_unknown(self) -> None:
+        # Two rows for one id: the catalog does not say which score is meant.
+        wanted = self.candidate_id()
+
+        def repeat(catalog: Document) -> None:
+            [row] = [r for r in catalog["candidates"] if r["candidate_id"] == wanted]
+            catalog["candidates"].append({**row})
+
+        self.recompile("candidates", "candidates.json", repeat)
+        for gate in ("leverage_threshold_met", "false_positive_budget_met"):
+            evaluation = self.assert_refused(gate, "unknown")
+            self.assertEqual(
+                ["candidates.json repeats a candidate id"], evaluation["reasons"]
+            )
+
     def test_an_unreadable_threshold_is_unknown(self) -> None:
         with unittest.mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
             self.assert_refused("leverage_threshold_met", "unknown")
@@ -671,6 +695,39 @@ class CompatibilityTests(GateCase):
                 self.assemble()
                 self.assert_refused("compatibility_tested", "unknown")
 
+    def test_the_record_of_another_candidate_or_rule_is_unknown(self) -> None:
+        for values in (
+            {"candidate_id": "candidate_" + "0" * 64},
+            {"candidate_id": None},
+            {"canonical_rule_id": "L9-ANOTHER-RULE"},
+        ):
+            with self.subTest(values=values):
+                self.setUp()
+                self.reference(lambda document, v=values: document.update(v))
+                self.assemble()
+                self.assert_refused("compatibility_tested", "unknown")
+                self.assert_only("compatibility_tested")
+
+    def test_a_failed_held_out_result_is_not_met_by_this_gate_alone(self) -> None:
+        def fail(document: Document) -> None:
+            first = document["held_out_results"][0]
+            first.update(status="failed", observed=not first["expected"])
+
+        self.reference(fail)
+        self.assemble()
+        self.assert_refused("compatibility_tested", "not_met")
+        self.assert_only("compatibility_tested")
+
+    def test_a_passed_held_out_result_that_does_not_show_it_is_unknown(self) -> None:
+        def contradict(document: Document) -> None:
+            first = document["held_out_results"][0]
+            first.update(observed=not first["expected"])
+
+        self.reference(contradict)
+        self.assemble()
+        self.assert_refused("compatibility_tested", "unknown")
+        self.assert_only("compatibility_tested")
+
 
 class RegressionTests(GateCase):
     def test_a_failed_fixture_is_not_met(self) -> None:
@@ -705,6 +762,52 @@ class RegressionTests(GateCase):
 
         self.regressions(reassign)
         self.assert_refused("regression_tests_passed", "unknown")
+
+    def test_a_result_of_another_rule_is_unknown(self) -> None:
+        for value in ("L9-ANOTHER-RULE", None):
+            for count in (1, None):
+                with self.subTest(value=value, count=count):
+                    self.setUp()
+
+                    def rename(
+                        rows: list[Document],
+                        rule: str | None = value,
+                        stop: int | None = count,
+                    ) -> None:
+                        for row in rows[:stop]:
+                            row["canonical_rule_id"] = rule
+
+                    self.regressions(rename)
+                    self.assert_refused("regression_tests_passed", "unknown")
+                    self.assert_only("regression_tests_passed")
+
+    def test_a_fixture_that_expects_the_opposite_of_its_class_is_unknown(
+        self,
+    ) -> None:
+        for fixture_class, expected in (
+            ("positive_fixture", False),
+            ("negative_fixture", True),
+        ):
+            with self.subTest(fixture_class=fixture_class):
+                self.setUp()
+
+                def invert(
+                    rows: list[Document],
+                    inverted: str = fixture_class,
+                    value: bool = expected,
+                ) -> None:
+                    for row in rows:
+                        if row["fixture_class"] == inverted:
+                            row.update(expected=value, observed=value)
+
+                self.regressions(invert)
+                self.assert_refused("regression_tests_passed", "unknown")
+                self.assert_only("regression_tests_passed")
+
+    def test_an_observation_that_contradicts_its_pass_is_unknown(self) -> None:
+        self.regressions(lambda rows: rows[0].update(observed=not rows[0]["expected"]))
+        self.assert_refused("regression_tests_passed", "unknown")
+        self.assert_only("regression_tests_passed")
 
     def test_results_the_compiler_manifest_does_not_cover_are_unknown(self) -> None:
         self.reseal(lambda m: m["artifact_hashes"].pop("regression-results"))
@@ -773,18 +876,28 @@ class RollbackTests(GateCase):
                 )
                 self.assert_only("rollback_available")
 
-    def test_a_previous_manifest_without_version_or_digest_is_unknown(self) -> None:
+    def test_a_previous_manifest_without_a_required_item_is_unknown(self) -> None:
         for key, value in (
             ("pack_version", None),
             ("pack_version", ""),
             ("pack_version", "latest"),
             ("archive_sha256", None),
             ("archive_sha256", "b" * 63),
+            ("signature", None),
+            ("signature", ""),
+            ("signature", 7),
         ):
             with self.subTest(key=key, value=value):
                 self.setUp()
                 self.edit(self.previous, lambda p, k=key, v=value: p.update({k: v}))
                 self.assert_refused("rollback_available", "unknown")
+
+    def test_a_previous_manifest_with_no_signature_field_is_unknown(self) -> None:
+        self.edit(self.previous, lambda p: p.pop("signature"))
+        evaluation = self.assert_refused("rollback_available", "unknown")
+        self.assertFalse(evaluation["evidence"]["previous_signature_present"])
+        self.assertIn("was not verified", evaluation["not_claimed"][0])
+        self.assert_only("rollback_available")
 
     def test_an_unreadable_previous_manifest_is_unknown(self) -> None:
         self.previous.write_bytes(b"{")
