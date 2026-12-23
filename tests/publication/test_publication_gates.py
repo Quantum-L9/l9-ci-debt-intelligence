@@ -16,10 +16,10 @@ import json
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import jsonschema
 import yaml
@@ -360,7 +360,7 @@ class SchemaValidTests(GateCase):
                     self.assertIn(name, " ".join(evaluation["reasons"]))
 
     def test_a_missing_schema_is_unknown(self) -> None:
-        with mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
+        with unittest.mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
             self.assert_refused("schema_valid", "unknown")
 
     def test_a_final_manifest_that_violates_its_schema_is_not_met(self) -> None:
@@ -369,7 +369,7 @@ class SchemaValidTests(GateCase):
         def broken(*arguments: Any) -> Document:
             return {**build(*arguments), "signature": ""}
 
-        with mock.patch.object(publisher, "_manifest", broken):
+        with unittest.mock.patch.object(publisher, "_manifest", broken):
             self.assert_refused("schema_valid", "not_met")
 
 
@@ -562,7 +562,7 @@ class LeverageTests(GateCase):
                 self.assert_refused("leverage_threshold_met", "unknown")
 
     def test_an_unreadable_threshold_is_unknown(self) -> None:
-        with mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
+        with unittest.mock.patch.object(gates, "REPOSITORY_ROOT", self.work):
             self.assert_refused("leverage_threshold_met", "unknown")
 
 
@@ -720,7 +720,7 @@ class SignatureTests(GateCase):
             change()
             return detached
 
-        return mock.patch.object(publisher, "sign_digest", sign)
+        return unittest.mock.patch.object(publisher, "sign_digest", sign)
 
     def test_an_archive_that_changes_after_signing_is_not_met(self) -> None:
         with self._unsigned_until(lambda: self.archive.write_bytes(b"other")):
@@ -742,7 +742,7 @@ class SignatureTests(GateCase):
                 public_key=named.public_key,
             )
 
-        with mock.patch.object(publisher, "sign_digest", sign):
+        with unittest.mock.patch.object(publisher, "sign_digest", sign):
             self.assert_refused("signature_verified", "not_met")
 
     def test_an_unusable_private_key_is_unknown(self) -> None:
@@ -752,7 +752,7 @@ class SignatureTests(GateCase):
         self.assert_refused("signature_verified", "unknown")
 
     def test_the_private_key_is_not_used_while_another_gate_is_unmet(self) -> None:
-        with mock.patch.object(publisher, "sign_digest") as sign:
+        with unittest.mock.patch.object(publisher, "sign_digest") as sign:
             self.assert_refused(
                 "rollback_available", "not_met", previous_manifest_path=None
             )
@@ -821,7 +821,9 @@ class NoGateWithoutEvaluationTests(GateCase):
                     del evaluations[name]
                     return evaluations
 
-                with mock.patch.object(publisher, "evaluate_before_signing", dropped):
+                with unittest.mock.patch.object(
+                    publisher, "evaluate_before_signing", dropped
+                ):
                     self.assert_refused(gate, "unknown")
 
     def test_each_recorded_value_comes_from_its_own_evaluation(self) -> None:
@@ -836,7 +838,7 @@ class NoGateWithoutEvaluationTests(GateCase):
                         forced = gates.GateEvaluation(value, ("forced",))
                         return {**evaluate(*arguments), name: forced}
 
-                    with mock.patch.object(
+                    with unittest.mock.patch.object(
                         publisher, "evaluate_before_signing", altered
                     ):
                         self.assert_refused(gate, status)
