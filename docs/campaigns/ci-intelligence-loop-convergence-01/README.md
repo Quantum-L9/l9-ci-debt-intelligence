@@ -76,15 +76,18 @@ from natural runs only; never lower a threshold) stand.
 | l9-pr-repair | #133 | `6563cb8` | `propose` answers v2 and refuses an edit that cites anything else. ADR-002 stage 3 withdrawn | F-1, D3 |
 | l9-deploy | #192 | `a576390` | The first production snapshot is kept beside the ingest's inputs | O2 |
 | l9-ci-debt-intelligence | #203 | `3c6dff9` | The publish workflow reads the snapshot from `l9-deploy` by commit, path and digest. No draft release, no manual hand-off | O2 |
+| l9-deploy | #193 | `c3f946f` | The ingest takes one night of Core's findings, collected and digest-checked by `scripts/collect-nightly-bundles.py`, and names every eligible rule | U1 |
+| l9-pr-repair | #134 | `9c2531b` | Release 0.5.0, the first tag with the bounded proposer | G03 |
+| l9-ci-debt-resolver | #127 | `3c80143` | Release 0.9.0, repair request v2 | G03 |
 | l9-observability-core | #37 | `c1dfaa5` | The shared failure vocabulary has one owner (merged by the Founder's decision) | F12, D03 |
 
 Releases cut through Core's release engine: `l9-ci-sdk` v2.5.0 (16:55Z),
 `l9-ci-debt-resolver` v0.8.0 (17:13Z), `l9-ci-debt-lsp` v1.3.0 (17:37Z) and
-v1.3.1 (23:00Z). Not cut, on purpose: Harness (nothing it runs changed since
-v2.0.4, the version Core runs), Assurance (Core asked for none, see F09), PR
-Repair (its one consumer, the Resolver's witness, takes a commit; a release
-follows request contract v2), Intelligence (the server and the publish workflow
-both run a commit).
+v1.3.1 (23:00Z), then on 2026-12-23 `l9-pr-repair` v0.5.0 and
+`l9-ci-debt-resolver` v0.9.0 together, for request contract v2. Not cut, on
+purpose: Harness (nothing it runs changed since v2.0.4, the version Core runs),
+Assurance (Core asked for none, see F09), Intelligence (the server and the
+publish workflow both run a commit).
 
 Adoption through Core's binding engine, not by hand:
 
@@ -144,9 +147,11 @@ run. So new packs wait on evidence and on SDK rules, not on the pipe.
 
 Two things keep evidence from flowing by itself:
 
-- `corpus-ingest.yml` is written for one batch: a fixed inputs archive and a
-  fixed table of expected receipts. Nightly intake is work package U1 of the
-  2026-12-21 mandate and needs the Founder's approval to run unattended on C1.
+- Someone has to start the intake. `corpus-ingest.yml` takes any completed
+  nightly since `l9-deploy` #193 (it was written for one batch before that), and
+  is proven in place by a dry run on nightly 51014977326: 29 bundles, 25 of the
+  repositories already known. Running it unattended on C1 is work package U1 of
+  the 2026-12-21 mandate and needs the Founder's approval.
 - A verified fix enters the corpus only when someone selects the pull request.
 
 ## The loop, stage by stage
@@ -222,7 +227,7 @@ server runs (`2435d92`), so it will not refuse a correct key.
 | F12 | Resolver pinned a fixture to the head of unmerged Observability #37 | Closed: #37 is on main |
 | G01 | SDK bundles never reach the corpus | Closed for the first batch (172 of 172). Recurring intake open: U1 |
 | G02 | Resolver events carry no canonical rule id | Producer side done and gated off. Consumer attribution is the scoring owner's call |
-| G03 | Releases lagged production | Resolver, SDK and LSP released. PR Repair's tag still predates `propose`: no repository binds to that tag, and the witness uses an exact commit, so no release was cut |
+| G03 | Releases lagged production | Closed. PR Repair 0.5.0 is the first tag that contains `propose` |
 | G04 | No repair-outcome event can be emitted | Left inactive. Wire only after a validated round trip |
 | G05 | Cursor has no language-server delivery | Open. LSP lane; needs a desktop host |
 | G06 | Telemetry consent and delivery have no caller | Fixed (Cursor-Governance #2315) and operational: the first event was accepted on 2026-12-23 |
