@@ -18,7 +18,9 @@ had just written, corrected before anything was committed, and reported back
 into the production corpus ([production cycle](#production-cycle-2026-12-23)).
 
 What it does not show yet: a defect prevented in ordinary work, or fewer repeated
-failures. Both need time and are measured from the corpus and the nightlies.
+failures. Both need time and are measured from the corpus and the nightlies. Two
+more warnings reached the corpus within hours, from hosted sessions this campaign
+did not set up. The event says a warning was shown, not that anyone acted on it.
 
 **Correction, 2026-12-22.** The first version of this record said two corpus
 keys and the telemetry bearer were missing from the vault. All three existed in
@@ -39,7 +41,9 @@ Decisions of 2026-12-23: copy the two keys and run the first real ingest after a
 clean dry run; publish the first pack ("i want the defense packs flowing asap");
 hosted Claude Code only follows the experimental channel; close the five
 superseded pull requests and merge Cursor-Governance #2318 and Observability
-#37.
+#37. Later that day: "i want the ingest to run by itself every night on C1,
+starting with the 22 December results", and, about publishing, "would still be
+started by hand??" (ADR-INTEL-019, Amendment 1).
 
 FO-21 (learn from CI failures and their fixes, not review comments), FO-22
 (retire nothing in `l9-pr-repair`) and the 2026-12-15 directive (witnesses
@@ -77,6 +81,7 @@ from natural runs only; never lower a threshold) stand.
 | l9-deploy | #192 | `a576390` | The first production snapshot is kept beside the ingest's inputs | O2 |
 | l9-ci-debt-intelligence | #203 | `3c6dff9` | The publish workflow reads the snapshot from `l9-deploy` by commit, path and digest. No draft release, no manual hand-off | O2 |
 | l9-deploy | #193 | `c3f946f` | The ingest takes one night of Core's findings, collected and digest-checked by `scripts/collect-nightly-bundles.py`, and names every eligible rule | U1 |
+| l9-deploy | #196 | `0b0728e` | The ingest runs by itself every night at 11:17Z, on last night's findings, and leaves the installed version alone | U1 |
 | l9-pr-repair | #134 | `9c2531b` | Release 0.5.0, the first tag with the bounded proposer | G03 |
 | l9-ci-debt-resolver | #127 | `3c80143` | Release 0.9.0, repair request v2 | G03 |
 | l9-observability-core | #37 | `c1dfaa5` | The shared failure vocabulary has one owner (merged by the Founder's decision) | F12, D03 |
@@ -119,7 +124,7 @@ One rule, `L9-PYTHON-BROAD-EXCEPT`, through every step, with existing machinery.
 |---|---|---|
 | 1 | Failure captured | Core nightly sinks, 2026-12-08 to 12-21. The rule fires in 23 repositories |
 | 2 | Normalised and published | 172 SDK finding bundles, digest-checked and preserved in `l9-deploy`. All 172 accepted by corpus-ingest run 51209998111 |
-| 3 | Correlated | 2,668 occurrences under one fingerprint. Corpus 141 to 348 records, every earlier file unchanged |
+| 3 | Correlated | 2,668 observations of 578 distinct findings, under one fingerprint (F13). Corpus 141 to 348 records, every earlier file unchanged |
 | 4, 5 | Remedy and bounded repair | Cursor-Governance #1240, an ordinary authorised pull request that removed the finding, mined from history. The Resolver selects no remedy, by decision (FO-21) |
 | 6 | Outcome verified | The miner's validation of #1240: `success`. Harness and Assurance judge in shadow only and gate nothing |
 | 7 | Learned | Score 4.25, `promotion_eligible`, 8 of 8 held-out checks |
@@ -139,35 +144,41 @@ What this does not prove:
 
 ## What limits the next pack
 
-Of 192 candidates one qualifies. A rule needs about ten occurrences, four
-repositories, and a verified fix with no failed ones. Only one other rule has the
-first two: `dangerous-subprocess-use-tainted-env-args` (60 occurrences, 4
-repositories). It has no verified fix, and no L9-authored SDK rule a pack could
-run. So new packs wait on evidence and on SDK rules, not on the pipe.
+Evidence, not the pipe. Both ends run by themselves since 2026-12-23: the ingest
+every night (`l9-deploy` #196), and publication on the experimental channel every
+day a rule qualifies that the newest pack does not carry (ADR-INTEL-019,
+Amendment 1).
 
-Two things keep evidence from flowing by itself:
+- **Few rules may be packed.** Two are on the reviewed list.
+  `L9-PYTHON-BROAD-EXCEPT` is published. `L9-PYTHON-WRITABLE-FILE-MODE` has no
+  finding in any nightly so far.
+- **No other class is close.** A rule needs about nine occurrences in five
+  repositories, and a verified fix with no failed one. The next widest class,
+  `dangerous-subprocess-use-tainted-env-args`, has 7 in 5 repositories and no
+  verified fix. With one it would score 3.80, still under 4.0. It also has no
+  L9-authored SDK rule a pack could run.
+- **A verified fix enters the corpus only when someone selects the pull request.**
 
-- Someone has to start the intake. `corpus-ingest.yml` takes any completed
-  nightly since `l9-deploy` #193 (it was written for one batch before that), and
-  is proven in place by a dry run on nightly 51014977326: 29 bundles, 25 of the
-  repositories already known. Running it unattended on C1 is work package U1 of
-  the 2026-12-21 mandate and needs the Founder's approval.
-- A verified fix enters the corpus only when someone selects the pull request.
+**Correction, 2026-12-23.** This section first gave that class 60 occurrences.
+That was one open finding counted again at every nightly scan of a new commit
+(F13). The published rule is not affected: on the production snapshot of 22
+December it goes from 3,414 to 792 occurrences, in 25 repositories, and still
+scores 4.25.
 
 ## The loop, stage by stage
 
 | # | Stage | Highest level proven | What stops the next level |
 |---|---|---|---|
 | 1 | Failure captured | Operational, nightly only | Pull-request failures produce no event in seven of eight repositories (G08) |
-| 2 | Evidence normalised and published | Operational. Resolver events flow by themselves; SDK bundles entered once, by hand | Recurring intake (U1) |
+| 2 | Evidence normalised and published | Operational. Resolver events and, since 2026-12-23, the nightly finding bundles flow by themselves | — |
 | 3 | Correlation and recurrence | Operational for findings. For job failures: fixed and released, not yet observed on two consecutive nights | Core's `resolver-feedback` pin, then the nights of 2026-12-23 and 12-24 |
 | 4 | Remedy selection | Absent by decision: fixes are mined from history (FO-21) | — |
 | 5 | Bounded repair | Hosted round trip on both current mains, request v2 (run 51210065132) | A live signed round trip needs O6. A validated delegated repair needs an SDK analyzer that does not exist (F-2) |
 | 6 | Independent verification | Operational in shadow. One decision per revision since Core #746 | No machine consumer: promotion out of shadow is Core's call |
 | 7 | Learning from a verified outcome | Operational, once | More verified fixes |
-| 8 | Defense pack qualified and published | Operational, experimental channel | A second rule |
+| 8 | Defense pack qualified and published | Operational, experimental channel. Publishes by itself when a rule is added | A second rule with evidence |
 | 9 | Another agent receives and activates | Operational on hosted Claude Code | `stable` for every other machine |
-| 10 | Prevented before publication | Demonstrated once, on a prompted edit | Ordinary use |
+| 10 | Prevented before publication | Demonstrated once, on a prompted edit. Two warnings since, in other hosted sessions | Proof that an ordinary edit was corrected (F05) |
 | 11 | Prevention outcome fed back | Operational | An event for a corrected finding (F05) |
 
 ## Rehearsal on real evidence, 2026-12-22
@@ -225,7 +236,8 @@ server runs (`2435d92`), so it will not refuse a correct key.
 | F10 | Resolver delegation contract defects | `maximum_changed_lines`, capability schema and listener template fixed. F-1 (the request carried no evidence identity) is closed: `l9.pr-repair-request/v2` is on both mains and the hosted round trip passes (run 51210065132). Fallback evidence lookup for Core's full-suite jobs: C6 |
 | F11 | SDK declared bundle schema 1.1.0 while emitting 1.2.0 | Fixed, released |
 | F12 | Resolver pinned a fixture to the head of unmerged Observability #37 | Closed: #37 is on main |
-| G01 | SDK bundles never reach the corpus | Closed for the first batch (172 of 172). Recurring intake open: U1 |
+| F13 | Analytics counted observations, so a finding that stayed open was a new occurrence at every nightly scan of a new commit (3,414 for 792) | Fixed: a finding bundle is a census, and a repository counts with its largest one. Observations carry no finding identity, so this can count too few, never too many. Weights and threshold unchanged |
+| G01 | SDK bundles never reach the corpus | Closed. First batch 172 of 172; the night of 22 December 24 new and 5 already stored (run 51245669890); every night by itself since `l9-deploy` #196 |
 | G02 | Resolver events carry no canonical rule id | Producer side done and gated off. Consumer attribution is the scoring owner's call |
 | G03 | Releases lagged production | Closed. PR Repair 0.5.0 is the first tag that contains `propose` |
 | G04 | No repair-outcome event can be emitted | Left inactive. Wire only after a validated round trip |
@@ -271,9 +283,9 @@ Delivered to the Core lane by message; nothing in `l9-ci-core` was patched.
 | Nightly `REPOSITORY_METADATA` failures in the loop repositories | Three repositories | Fixed at source in all three. `l9-pr-repair` and `l9-assurance` can confirm on the 2026-12-23 nightly; `l9-harness` waits on C5 |
 | Binding proposals the engine could land in this repository without a person | 0 of 2 | 2 of 2 (run 51188429155) |
 | `L9-PYTHON-BROAD-EXCEPT` findings in this repository | 1 (sink run 51014977326) | 0 expected on the 2026-12-23 nightly, after #202 |
-| SDK finding bundles in the production corpus | 0 | 172 |
+| SDK finding bundles in the production corpus | 0 | 196 |
 | Published defense packs | 0 | 1 |
-| Prevention events in the production corpus | 0 | 1 |
+| Prevention events in the production corpus | 0 | 3, two of them from sessions this campaign did not set up |
 | Full-suite feedback events with `no_analysis_run` | 7 of 7 | Unchanged. C6 |
 | Clean code flagged `l9.analysis.incomplete` under an active pack | Observed | None in the rehearsal, under a pack built from real evidence. On agent machines since Cursor-Governance #2318 |
 
@@ -284,15 +296,14 @@ first that can be is the metadata control on the 2026-12-23 nightly.
 
 | ID | Action | Owner | Blocks |
 |---|---|---|---|
-| U1 | Approve nightly intake on C1, unattended | Founder | Evidence growing by itself |
 | O6 | Provision the callback key for a live signed round trip | Founder | Stage 5, delegation |
-| — | An L9-authored SDK rule for `dangerous-subprocess-use-tainted-env-args`, then one verified fix | `l9-ci-sdk`; scoring owner for the mapping | The second pack |
+| — | More rules a pack may carry: an L9-authored SDK rule, its entry on the reviewed list, and one verified fix each | `l9-ci-sdk`; `l9-ci-debt-intelligence` for the list | The second pack |
 | — | Decide where retirement records are published, and how they are signed | `l9-ci-debt-intelligence` | F08 retirement |
 | — | Contract-id delta analyzer | `l9-ci-sdk` (new work, not built here) | F-2 |
 | — | An event for a finding corrected without a verdict | `l9-ci-debt-lsp` | F05 coverage |
 | — | Reader for `l9-core-analysis-run.json` | `l9-ci-debt-resolver`, after Core ships it | C6 |
 
-Closed: O1 (keys copied, ingest run), O2 (published; the signing environment asks
+Closed: U1 (nightly intake, `l9-deploy` #196), O1 (keys copied, ingest run), O2 (published; the signing environment asks
 for no reviewer), O3 (Observability #37), O4 (five pull requests closed), O5
 (telemetry bearer), O7 (hosted Claude Code), O8 (Cursor-Governance #2318).
 

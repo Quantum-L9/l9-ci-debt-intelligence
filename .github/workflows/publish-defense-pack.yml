@@ -1,34 +1,44 @@
 name: Publish signed defense pack
+# Every day, after l9-deploy's nightly corpus ingest (11:17Z), this publishes the
+# next experimental pack if a rule qualifies that the newest one does not carry
+# (ADR-INTEL-019). Which rules may ship is decided by people, in the reviewed
+# list in compilation/regression.py; the schedule only decides when. Started by
+# hand with nothing named, it does the same. Started with a snapshot, a version
+# and a channel, it publishes exactly that, and shadow and stable are only ever
+# published that way.
 on:
+  schedule:
+    - cron: "43 12 * * *"
   workflow_dispatch:
     inputs:
       snapshot_commit:
         description: >-
           Full commit of the private repository Quantum-L9/l9-deploy that holds
-          the verified corpus snapshot
-        required: true
+          the verified corpus snapshot. Leave every field empty to do what the
+          schedule does
+        default: ""
         type: string
       snapshot_path:
         description: >-
           Path of the snapshot archive in that repository, under docs/campaigns/
-        required: true
+        default: ""
         type: string
       snapshot_sha256:
         description: >-
           The archive's sha256, as the corpus-ingest run that built it reported
-        required: true
+        default: ""
         type: string
       pack_version:
         description: Immutable semantic pack version
-        required: true
+        default: ""
         type: string
       taxonomy_version:
         description: Taxonomy version
-        required: true
+        default: ""
         type: string
       channel:
         description: Publication channel
-        required: true
+        default: experimental
         type: choice
         options:
           - experimental
@@ -42,14 +52,14 @@ permissions:
   contents: write
   actions: read
 concurrency:
-  group: publish-defense-${{ inputs.channel }}
+  group: publish-defense-${{ inputs.channel || 'experimental' }}
   cancel-in-progress: false
 jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
-      name: defense-${{ inputs.channel }}
+      name: defense-${{ inputs.channel || 'experimental' }}
     steps:
       - name: Checkout immutable revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -90,12 +100,102 @@ jobs:
       # inside the SDK's supported range (>=1.100.0,<2.0.0).
       - name: Install Semgrep (isolated)
         run: pipx install semgrep==1.188.0
+      # A request is either complete or empty. An empty one follows the newest
+      # experimental pack: what agents run now, and what a rollback returns to.
+      - name: Settle the request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.snapshot_commit }}
+          ARCHIVE: ${{ inputs.snapshot_path }}
+          SHA256: ${{ inputs.snapshot_sha256 }}
+          VERSION: ${{ inputs.pack_version }}
+          TAXONOMY: ${{ inputs.taxonomy_version }}
+          PREVIOUS: ${{ inputs.previous_release_tag }}
+          CHANNEL: ${{ inputs.channel || 'experimental' }}
+        run: |
+          set -euo pipefail
+          automatic=false
+          if [[ -z "${COMMIT}${ARCHIVE}${SHA256}${VERSION}${TAXONOMY}${PREVIOUS}" ]]; then
+            automatic=true
+            if [[ "${CHANNEL}" != experimental ]]; then
+              echo "only the experimental channel publishes by itself" >&2
+              exit 1
+            fi
+            previous="$(
+              gh api --paginate \
+                "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                --jq '.[] | select(.draft | not) | .tag_name' \
+                | grep -E '^defense-v[0-9]+\.[0-9]+\.[0-9]+-exp\.[0-9]+$' \
+                | sort -V \
+                | tail -n 1
+            )"
+            mkdir -p dist/previous
+            gh release download "${previous}" \
+              --pattern "*.tar.gz" \
+              --pattern "publication-manifest.json" \
+              --dir dist/previous
+            mv dist/previous/*.tar.gz dist/previous/pack.tar.gz
+            l9-intelligence verify-defense-pack \
+              dist/previous/publication-manifest.json \
+              dist/previous/pack.tar.gz \
+              --output dist/previous/verification.json
+            last="${previous#defense-v}"
+            VERSION="${last%.*}.$((${last##*.} + 1))"
+            TAXONOMY="$(
+              tar -xzOf dist/previous/pack.tar.gz defense-pack.json \
+                | jq -er .taxonomy_version
+            )"
+          elif [[ -z "${VERSION}" || -z "${TAXONOMY}" ]]; then
+            echo "a named publication needs a version and a taxonomy version" >&2
+            exit 1
+          fi
+          {
+            echo "automatic=${automatic}"
+            echo "version=${VERSION}"
+            echo "taxonomy=${TAXONOMY}"
+          } >> "${GITHUB_OUTPUT}"
       # The corpus lives on the C1 ingress host, which no Actions run here can
       # reach. l9-deploy's corpus-ingest.yml builds and verifies the snapshot
       # there and reports the archive's sha256 (its ADR 0019), and that private
       # repository keeps the archive: a corpus snapshot is never published.
       # Everything after the snapshot runs here.
+      #
+      # An ingest that ran but kept no snapshot had no rule that qualifies. The
+      # organization's read token reaches this step and the named checkout only.
+      - name: Fetch last night's snapshot
+        id: nightly
+        if: ${{ steps.request.outputs.automatic == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.L9_GITHUB_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          source=repos/Quantum-L9/l9-deploy/actions
+          since="$(date -u -d '36 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          runs="$(
+            gh api "${source}/workflows/corpus-ingest.yml/runs?branch=main&status=success&created=%3E%3D${since}&per_page=20" \
+              --jq '.workflow_runs[].id'
+          )"
+          found=""
+          for run in ${runs}; do
+            found="$(
+              gh api "${source}/runs/${run}/artifacts?name=corpus-snapshot-${run}" \
+                --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.digest)"'
+            )"
+            [[ -z "${found}" ]] || break
+          done
+          if [[ -z "${found}" ]]; then
+            echo "no corpus ingest of the last 36 hours kept a snapshot" >&2
+            exit 1
+          fi
+          mkdir -p snapshot-source
+          gh api "${source}/artifacts/${found% *}/zip" > snapshot-source/a.zip
+          echo "${found#*sha256:}  snapshot-source/a.zip" | sha256sum --check --strict
+          unzip -q snapshot-source/a.zip snapshot.tar.gz -d snapshot-source
+          echo "sha256=$(sha256sum snapshot-source/snapshot.tar.gz | cut -d' ' -f1)" \
+            >> "${GITHUB_OUTPUT}"
       - name: Check the snapshot inputs
+        if: ${{ steps.request.outputs.automatic == 'false' }}
         env:
           COMMIT: ${{ inputs.snapshot_commit }}
           ARCHIVE: ${{ inputs.snapshot_path }}
@@ -114,8 +214,8 @@ jobs:
             echo "snapshot_sha256 must be a sha256" >&2
             exit 1
           }
-      # The organization's read token reaches this step only.
       - name: Fetch the verified snapshot
+        if: ${{ steps.request.outputs.automatic == 'false' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Quantum-L9/l9-deploy
@@ -127,8 +227,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Check and unpack the snapshot
         env:
-          ARCHIVE: ${{ inputs.snapshot_path }}
-          SHA256: ${{ inputs.snapshot_sha256 }}
+          ARCHIVE: ${{ inputs.snapshot_path || 'snapshot.tar.gz' }}
+          SHA256: ${{ inputs.snapshot_sha256 || steps.nightly.outputs.sha256 }}
         run: |
           set -euo pipefail
           mkdir -p incoming-snapshot
@@ -202,7 +302,48 @@ jobs:
             exit 1
           fi
           echo "path=${compilation_path}" >> "${GITHUB_OUTPUT}"
+      - name: Assemble defense pack
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          l9-intelligence assemble-defense-pack \
+            "${{ steps.compilation.outputs.path }}" \
+            --output-root dist/packs \
+            --version "${{ steps.request.outputs.version }}" \
+            --taxonomy-version "${{ steps.request.outputs.taxonomy }}" \
+            --compatibility .l9/default-compatibility.json \
+            --output dist/build-result.json
+      # By itself this job only ever adds a rule. Taking one away is a decision
+      # for a person (automatic retirement is prohibited), so it stops on that.
+      - name: Decide whether to publish
+        id: decide
+        env:
+          AUTOMATIC: ${{ steps.request.outputs.automatic }}
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          rules() {
+            tar -xzOf "$1" defense-pack.json \
+              | jq -er '.rules[].canonical_rule_id' \
+              | sort -u
+          }
+          publish=true
+          if [[ "${AUTOMATIC}" == true ]]; then
+            rules dist/previous/pack.tar.gz > published
+            rules "$(jq -er .archive_path dist/build-result.json)" > qualified
+            lost="$(comm -23 published qualified | paste -s -d ' ')"
+            added="$(comm -13 published qualified | paste -s -d ' ')"
+            if [[ -n "${lost}" ]]; then
+              echo "::error::a published rule no longer qualifies: ${lost}" >&2
+              exit 1
+            fi
+            [[ -n "${added}" ]] || publish=false
+            echo "Published already: $(paste -s -d ' ' published). New: ${added:-none}." \
+              | tee -a "${GITHUB_STEP_SUMMARY}"
+          fi
+          echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
       - name: Restore signing key
+        if: ${{ steps.decide.outputs.publish == 'true' }}
         env:
           PRIVATE_KEY_B64: ${{ secrets.L9_DEFENSE_PACK_PRIVATE_KEY_B64 }}
         run: |
@@ -212,17 +353,6 @@ jobs:
             | base64 --decode \
             > "${RUNNER_TEMP}/l9-signing/private.pem"
           chmod 600 "${RUNNER_TEMP}/l9-signing/private.pem"
-      - name: Assemble defense pack
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          l9-intelligence assemble-defense-pack \
-            "${{ steps.compilation.outputs.path }}" \
-            --output-root dist/packs \
-            --version "${{ inputs.pack_version }}" \
-            --taxonomy-version "${{ inputs.taxonomy_version }}" \
-            --compatibility .l9/default-compatibility.json \
-            --output dist/build-result.json
       - name: Download previous publication manifest
         if: ${{ inputs.previous_release_tag != '' }}
         env:
@@ -235,7 +365,7 @@ jobs:
             --pattern "publication-manifest.json" \
             --dir dist/previous
       - name: Enforce rollback input
-        if: ${{ inputs.channel != 'experimental' }}
+        if: ${{ (inputs.channel || 'experimental') != 'experimental' }}
         run: |
           set -euo pipefail
           test -f dist/previous/publication-manifest.json || {
@@ -243,6 +373,7 @@ jobs:
             exit 1
           }
       - name: Sign defense pack
+        if: ${{ steps.decide.outputs.publish == 'true' }}
         run: |
           set -euo pipefail
           previous=()
@@ -256,12 +387,13 @@ jobs:
             dist/build-result.json \
             --private-key \
               "${RUNNER_TEMP}/l9-signing/private.pem" \
-            --channel "${{ inputs.channel }}" \
+            --channel "${{ inputs.channel || 'experimental' }}" \
             --publication-manifest \
               dist/publication-manifest.json \
             "${previous[@]}"
       - name: Verify signed pack
         id: verify
+        if: ${{ steps.decide.outputs.publish == 'true' }}
         run: |
           set -euo pipefail
           archive="$(
@@ -285,11 +417,12 @@ jobs:
       # the revision that built the pack. `--verify-tag` aborted on a missing
       # tag, so no release could ever be created.
       - name: Create immutable GitHub Release
+        if: ${{ steps.decide.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="defense-v${{ inputs.pack_version }}"
+          tag="defense-v${{ steps.request.outputs.version }}"
           if gh release view "${tag}" >/dev/null 2>&1; then
             echo "Release ${tag} already exists; versions are immutable." >&2
             exit 1
@@ -300,8 +433,8 @@ jobs:
             dist/publication-manifest.json \
             dist/verification.json \
             .l9/default-compatibility.json \
-            --title "L9 Defense Pack ${{ inputs.pack_version }}" \
-            --notes "Channel: ${{ inputs.channel }}" \
+            --title "L9 Defense Pack ${{ steps.request.outputs.version }}" \
+            --notes "Channel: ${{ inputs.channel || 'experimental' }}" \
             --target "${GITHUB_SHA}"
       - name: Upload pipeline evidence
         if: always()
