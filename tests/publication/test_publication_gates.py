@@ -26,6 +26,7 @@ import yaml
 
 from l9_debt_intelligence.analytics.builder import build_analytics
 from l9_debt_intelligence.compilation.builder import build_compilation
+from l9_debt_intelligence.compilation.scoring import Score
 from l9_debt_intelligence.contracts.canonical import canonical_json
 from l9_debt_intelligence.historical.bootstrap import repository_root
 from l9_debt_intelligence.ingestion.historical_resolution import (
@@ -51,6 +52,7 @@ from l9_debt_intelligence.snapshots.hashing import sha256_bytes, sha256_file
 ROOT = repository_root()
 SCHEMAS = ROOT / "schemas/intelligence"
 RULE = "L9-PYTHON-BROAD-EXCEPT"
+POSITIVE = "positive_fixture"
 Document = dict[str, Any]
 
 
@@ -157,6 +159,7 @@ class GateCase(unittest.TestCase):
         _write(
             self.previous,
             {
+                "schema_version": "l9.defense-publication/v1",
                 "pack_version": "0.0.9",
                 "archive_sha256": "b" * 64,
                 "signature": "c2lnbmF0dXJl",
@@ -225,6 +228,20 @@ class GateCase(unittest.TestCase):
                     change(row)
 
         self.recompile("candidates", "candidates.json", apply)
+
+    def components(self, **values: Any) -> None:
+        """Change score components, rescore as the compiler does, and repack."""
+
+        def rescore(row: Document) -> None:
+            row["score_components"].update(values)
+            row["score"] = Score(**row["score_components"]).total
+
+        self.candidate(rescore)
+        self.assemble()
+
+    def compiled_score(self) -> Any:
+        [rule] = _read(self.pack / "defense-pack.json")["rules"]
+        return rule["score"]
 
     def reference(self, change: Callable[[Document], object]) -> None:
         key = f"semgrep-references/{self.candidate_id()}"
@@ -410,6 +427,17 @@ class DeterministicBuildTests(GateCase):
                 self.edit(self.build_result, lambda b, k=key, v=value: b.update({k: v}))
                 self.assert_refused("deterministic_build", "not_met")
 
+    def test_a_build_result_that_leaves_an_item_out_is_unknown(self) -> None:
+        for key in ("archive_sha256", "pack_version", "pack_id", "archive_name"):
+            for value in (None, ""):
+                with self.subTest(key=key, value=value):
+                    self.setUp()
+                    self.edit(
+                        self.build_result, lambda b, k=key, v=value: b.update({k: v})
+                    )
+                    self.assert_refused("deterministic_build", "unknown")
+                    self.assert_only("deterministic_build")
+
     def test_a_document_that_differs_from_the_archived_one_is_not_met(self) -> None:
         self.edit(
             self.pack / "defense-pack.json",
@@ -543,9 +571,39 @@ class LeverageTests(GateCase):
         self.assert_refused("leverage_threshold_met", "not_met")
 
     def test_a_score_at_the_threshold_is_met(self) -> None:
-        self.candidate(lambda row: row.update(score=4.0))
-        self.assemble()
+        self.components(recurrence=5.0, repair_success=10 / 3)
+        self.assertEqual(4.0, self.compiled_score())
         self.publish()
+
+    def test_a_score_its_components_do_not_give_is_unknown(self) -> None:
+        self.candidate(lambda row: row.update(score=4.9))
+        self.assemble()
+        self.assert_refused("leverage_threshold_met", "unknown")
+        self.assert_only("leverage_threshold_met")
+
+    def test_components_the_formula_does_not_take_support_no_score(self) -> None:
+        for change in (
+            lambda row: row["score_components"].pop("effort"),
+            lambda row: row["score_components"].update(another=1.0),
+        ):
+            with self.subTest():
+                self.setUp()
+                self.candidate(change)
+                self.assert_refused("leverage_threshold_met", "unknown")
+                self.assert_only("leverage_threshold_met")
+
+    def test_a_row_of_another_snapshot_run_or_rule_is_unknown(self) -> None:
+        for values in (
+            {"source_snapshot_id": "cs_" + "0" * 64},
+            {"analysis_run_id": "ar_" + "0" * 64},
+            {"match_contract": {"canonical_rule_id": "L9-ANOTHER-RULE"}},
+            {"match_contract": None},
+        ):
+            with self.subTest(values=values):
+                self.setUp()
+                self.candidate(lambda row, v=values: row.update(v))
+                self.assert_refused("leverage_threshold_met", "unknown")
+                self.assert_refused("false_positive_budget_met", "unknown")
 
     def test_a_score_the_catalog_does_not_hold_is_not_met(self) -> None:
         self.candidate(lambda row: row.update(score=4.9))
@@ -591,10 +649,10 @@ class LeverageTests(GateCase):
 
 
 class FalsePositiveBudgetTests(GateCase):
-    def _safety(self, value: Any) -> None:
-        self.candidate(
-            lambda row: row["score_components"].update(false_positive_safety=value)
-        )
+    def _safety(self, value: float) -> None:
+        # Full effort evidence keeps the score at the threshold or above, so
+        # only this gate is affected.
+        self.components(false_positive_safety=value, effort=5.0)
 
     def test_a_ratio_at_or_over_the_budget_is_not_met(self) -> None:
         # 4.5 is a ratio of exactly 0.10, which 1 - 4.5 / 5 puts just below it.
@@ -623,7 +681,11 @@ class FalsePositiveBudgetTests(GateCase):
         for value in (None, "5", 5.1, -1, True):
             with self.subTest(value=value):
                 self.setUp()
-                self._safety(value)
+                self.candidate(
+                    lambda row, v=value: row["score_components"].update(
+                        false_positive_safety=v
+                    )
+                )
                 self.assert_refused("false_positive_budget_met", "unknown")
 
     def test_the_budget_is_the_contract_rollback_threshold(self) -> None:
@@ -700,6 +762,8 @@ class CompatibilityTests(GateCase):
             {"candidate_id": "candidate_" + "0" * 64},
             {"candidate_id": None},
             {"canonical_rule_id": "L9-ANOTHER-RULE"},
+            {"lineage": None},
+            {"lineage": {"source_snapshot_id": "cs_" + "0" * 64}},
         ):
             with self.subTest(values=values):
                 self.setUp()
@@ -707,6 +771,21 @@ class CompatibilityTests(GateCase):
                 self.assemble()
                 self.assert_refused("compatibility_tested", "unknown")
                 self.assert_only("compatibility_tested")
+
+    def test_a_record_of_another_snapshot_or_run_is_unknown(self) -> None:
+        for key in ("source_snapshot_id", "analysis_run_id"):
+            with self.subTest(key=key):
+                self.setUp()
+                self.reference(lambda d, k=key: d["lineage"].update({k: "other"}))
+                self.assemble()
+                self.assert_refused("compatibility_tested", "unknown")
+                self.assert_only("compatibility_tested")
+
+    def test_a_dropped_held_out_result_is_unknown(self) -> None:
+        self.reference(lambda document: document["held_out_results"].pop())
+        self.assemble()
+        self.assert_refused("compatibility_tested", "unknown")
+        self.assert_only("compatibility_tested")
 
     def test_a_failed_held_out_result_is_not_met_by_this_gate_alone(self) -> None:
         def fail(document: Document) -> None:
@@ -743,6 +822,43 @@ class RegressionTests(GateCase):
     def test_a_passed_fixture_that_shows_no_observation_is_unknown(self) -> None:
         self.regressions(lambda rows: rows[0].update(observed=None))
         self.assert_refused("regression_tests_passed", "unknown")
+
+    def test_an_extra_result_of_another_rule_is_unknown(self) -> None:
+        self.regressions(
+            lambda rows: rows.append(
+                {**rows[0], "fixture_id": "extra", "canonical_rule_id": "L9-ANOTHER"}
+            )
+        )
+        self.assert_refused("regression_tests_passed", "unknown")
+        self.assert_only("regression_tests_passed")
+
+    def test_complete_results_that_lack_a_class_are_unknown(self) -> None:
+        for fixture_class in ("positive_fixture", "negative_fixture"):
+            with self.subTest(fixture_class=fixture_class):
+                self.setUp()
+
+                def relabel(rows: list[Document], old: str = fixture_class) -> None:
+                    for row in rows:
+                        if row["fixture_class"] == old:
+                            row["fixture_class"] = "schema_validation"
+
+                self.regressions(relabel)
+                self.assert_refused("regression_tests_passed", "unknown")
+                self.assert_only("regression_tests_passed")
+
+    def test_a_dropped_or_repeated_result_is_unknown(self) -> None:
+        def drop(rows: list[Document]) -> None:
+            rows.remove(next(r for r in rows if r["fixture_class"] == POSITIVE))
+
+        def repeat(rows: list[Document]) -> None:
+            rows.append({**rows[0]})
+
+        for change in (drop, repeat):
+            with self.subTest(change=change.__name__):
+                self.setUp()
+                self.regressions(change)
+                self.assert_refused("regression_tests_passed", "unknown")
+                self.assert_only("regression_tests_passed")
 
     def test_a_missing_fixture_class_is_unknown(self) -> None:
         for fixture_class in ("positive_fixture", "negative_fixture"):
@@ -886,6 +1002,8 @@ class RollbackTests(GateCase):
             ("signature", None),
             ("signature", ""),
             ("signature", 7),
+            ("schema_version", None),
+            ("schema_version", "l9.defense-pack-build-result/v1"),
         ):
             with self.subTest(key=key, value=value):
                 self.setUp()

@@ -28,6 +28,7 @@ from referencing import Registry, Resource
 
 from l9_debt_intelligence.compilation.errors import CompilationError
 from l9_debt_intelligence.compilation.regression import SDK_PACKAGE
+from l9_debt_intelligence.compilation.scoring import Score
 from l9_debt_intelligence.compilation.verify import verify_compilation
 from l9_debt_intelligence.snapshots.hashing import sha256_bytes, sha256_file
 
@@ -65,6 +66,7 @@ PACK_DOCUMENTS = {
     "checksums.json": "defense-checksums.schema.json",
 }
 MANIFEST_SCHEMA = "publication-manifest.schema.json"
+MANIFEST_SCHEMA_VERSION = "l9.defense-publication/v1"
 
 #: Upper end of a score component; `false_positive_safety` is
 #: ``(1 - ratio) * 5``, or 0.0 when the ratio is unknown (compilation/scoring).
@@ -274,6 +276,36 @@ class PublicationEvidence:
             raise EvidenceUnavailable("candidates.json repeats a candidate id")
         return indexed
 
+    def candidate(self, rule: dict[str, Any]) -> dict[str, Any]:
+        """The compiled candidate of one packed rule.
+
+        A row of another snapshot, analysis run or rule is not evidence about
+        the packed one, so it is returned as empty and each gate reports a gap.
+        """
+        row = self.candidates.get(rule["candidate_id"], {})
+        manifest = self.compilation.manifest
+        contract = row.get("match_contract")
+        named = (
+            contract.get("canonical_rule_id") if isinstance(contract, dict) else None
+        )
+        same = (
+            row.get("source_snapshot_id") == manifest["source_snapshot_id"]
+            and row.get("analysis_run_id") == manifest["analysis_run_id"]
+            and named == rule.get("canonical_rule_id")
+        )
+        return row if same else {}
+
+    def fixture_ids(self, rule: dict[str, Any]) -> list[str]:
+        """The fixtures the compiler planned for one packed rule."""
+        catalog = self.compilation.artifact(
+            "regression-fixtures", "regression-fixtures.json"
+        )
+        return sorted(
+            str(row.get("fixture_id"))
+            for row in _rows(catalog, "fixtures", "regression-fixtures.json")
+            if row.get("candidate_id") == rule["candidate_id"]
+        )
+
 
 def _rows(document: dict[str, Any], key: str, name: str) -> list[dict[str, Any]]:
     rows = document.get(key)
@@ -396,19 +428,25 @@ def evaluate_deterministic_build(evidence: PublicationEvidence) -> GateEvaluatio
                 != (Path(rebuilt["pack_path"]) / name).read_bytes()
             ]
         contradicted = [f"{name} differs from the second assembly" for name in changed]
+        missing = []
         if archive != second:
             contradicted.append("the archive differs from the second assembly")
-        if archive != recorded:
+        if _text(recorded) is None:
+            missing.append("the build result has no archive digest")
+        elif archive != recorded:
             contradicted.append("the archive changed after assembly")
         # The manifest takes these three from the build result.
-        contradicted.extend(
-            f"the build result's {key} differs from the second assembly"
-            for key in ("pack_id", "pack_version", "archive_name")
-            if evidence.build.get(key) != rebuilt[key]
-        )
+        for key in ("pack_id", "pack_version", "archive_name"):
+            named = _text(evidence.build.get(key))
+            if named is None:
+                missing.append(f"the build result has no {key}")
+            elif named != rebuilt[key]:
+                contradicted.append(
+                    f"the build result's {key} differs from the second assembly"
+                )
         return _decide(
             contradicted=contradicted,
-            missing=[],
+            missing=missing,
             evidence={"archive_sha256": archive, "rebuilt_archive_sha256": second},
             not_claimed=(
                 "a rebuild under another Python or zlib version was not tried",
@@ -474,6 +512,17 @@ def evaluate_compiler_version_pinned(evidence: PublicationEvidence) -> GateEvalu
     return _evaluate(evaluate)
 
 
+def _component_total(candidate: dict[str, Any]) -> float | None:
+    """The score the compiler's own formula gives for the recorded components."""
+    components = candidate.get("score_components")
+    names = Score.__dataclass_fields__
+    if not isinstance(components, dict) or set(components) != set(names):
+        return None
+    values = {name: _number(components[name]) for name in names}
+    known = {name: value for name, value in values.items() if value is not None}
+    return Score(**known).total if len(known) == len(names) else None
+
+
 def evaluate_leverage_threshold_met(evidence: PublicationEvidence) -> GateEvaluation:
     def evaluate() -> GateEvaluation:
         threshold = _contract_number(
@@ -484,7 +533,7 @@ def evaluate_leverage_threshold_met(evidence: PublicationEvidence) -> GateEvalua
         rows = []
         for rule in evidence.rules:
             candidate = _token(rule["candidate_id"])
-            compiled = evidence.candidates.get(rule["candidate_id"], {})
+            compiled = evidence.candidate(rule)
             score = _number(compiled.get("score"))
             packed = _number(rule.get("score"))
             rows.append(
@@ -498,6 +547,8 @@ def evaluate_leverage_threshold_met(evidence: PublicationEvidence) -> GateEvalua
                 missing.append(f"{candidate} has no score in the verified catalog")
             elif score < threshold:
                 contradicted.append(f"{candidate} scores below the threshold")
+            if score is not None and score != _component_total(compiled):
+                missing.append(f"{candidate} has a score its components do not give")
             if packed is None:
                 missing.append(f"{candidate} has no score in the pack")
             elif score is not None and packed != score:
@@ -532,7 +583,7 @@ def evaluate_false_positive_budget_met(evidence: PublicationEvidence) -> GateEva
         rows = []
         for rule in evidence.rules:
             candidate = _token(rule["candidate_id"])
-            compiled = evidence.candidates.get(rule["candidate_id"], {})
+            compiled = evidence.candidate(rule)
             components = compiled.get("score_components")
             safety = (
                 _number(components.get("false_positive_safety"))
@@ -610,9 +661,15 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
                 missing.append(f"{candidate} has a malformed execution record")
                 continue
             # The record is found by file name, which does not say what it is of.
-            if reference.get("candidate_id") != candidate_id or reference.get(
-                "canonical_rule_id"
-            ) != rule.get("canonical_rule_id"):
+            lineage = reference.get("lineage")
+            manifest = evidence.compilation.manifest
+            if (
+                reference.get("candidate_id") != candidate_id
+                or reference.get("canonical_rule_id") != rule.get("canonical_rule_id")
+                or not isinstance(lineage, dict)
+                or lineage.get("source_snapshot_id") != manifest["source_snapshot_id"]
+                or lineage.get("analysis_run_id") != manifest["analysis_run_id"]
+            ):
                 missing.append(f"{candidate} has the execution record of another rule")
                 continue
             ran = [
@@ -624,6 +681,8 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
             row["held_out_executed"] = len(ran)
             if not results or len(ran) != len(results):
                 missing.append(f"{candidate} has held-out fixtures nothing executed")
+            if _fixture_ids(results) != evidence.fixture_ids(rule):
+                missing.append(f"{candidate} was not run on the fixtures it was given")
             # `regression-results.json` is another document, so no other gate
             # sees a failure recorded only here.
             if any(item.get("status") == "failed" for item in results):
@@ -674,6 +733,10 @@ def evaluate_compatibility_tested(evidence: PublicationEvidence) -> GateEvaluati
     return _evaluate(evaluate)
 
 
+def _fixture_ids(results: list[dict[str, Any]]) -> list[str]:
+    return sorted(str(item.get("fixture_id")) for item in results)
+
+
 def _unshown_pass(item: dict[str, Any]) -> bool:
     """A result marked passed although it did not observe what it expected."""
     return item.get("status") == "passed" and (
@@ -711,6 +774,11 @@ def evaluate_regression_tests_passed(evidence: PublicationEvidence) -> GateEvalu
             ]
             if len(own) != len(named):
                 missing.append(f"{candidate} has a result of another rule")
+            # A result that was dropped would otherwise hide a failure.
+            if _fixture_ids(own) != evidence.fixture_ids(rule):
+                missing.append(
+                    f"{candidate} does not have one result for each of its fixtures"
+                )
             classes = [item.get("fixture_class") for item in own]
             statuses = [item.get("status") for item in own]
             rows.append(
@@ -788,6 +856,10 @@ def evaluate_rollback_available(
         previous = _json_object(
             previous_manifest_path, "the previous publication manifest"
         )
+        if previous.get("schema_version") != MANIFEST_SCHEMA_VERSION:
+            raise EvidenceUnavailable(
+                "the previous publication manifest is another kind of document"
+            )
         version = _text(previous.get("pack_version"))
         digest = _text(previous.get("archive_sha256"))
         missing = []

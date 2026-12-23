@@ -10,6 +10,7 @@ from .crypto import DetachedSignature, public_key_id, sign_digest
 from .errors import PublicationGateError
 from .gates import (
     GATES,
+    MANIFEST_SCHEMA_VERSION,
     GateEvaluation,
     PublicationEvidence,
     evaluate_before_signing,
@@ -132,7 +133,7 @@ def _manifest(
     rollback = evaluations["rollback_available"]
     signature = evaluations["signature_verified"]
     return {
-        "schema_version": "l9.defense-publication/v1",
+        "schema_version": MANIFEST_SCHEMA_VERSION,
         "pack_id": build["pack_id"],
         "pack_version": build["pack_version"],
         "archive_name": build["archive_name"],

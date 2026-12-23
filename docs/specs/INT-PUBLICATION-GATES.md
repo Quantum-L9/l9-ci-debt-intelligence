@@ -76,6 +76,24 @@ report in every case, and the manifest only when all ten gates are `met`.
 - **`referencing` is imported directly.** It is what `jsonschema` uses to resolve `$ref`, and is a
   required dependency of it, so no dependency is added.
 
+## Present but unusable evidence, gate by gate
+
+After the audit of `3b9cb954`, every gate was checked for evidence that is there but names another
+subject, is empty, or shows something else (LRN-D8). Each case below refuses publication.
+
+| Gate | Result |
+|---|---|
+| `schema_valid` | No gap found. An empty or malformed document or schema was already refused. JSON nested too deeply to parse now gives a report instead of a traceback. |
+| `deterministic_build` | Changed. A digest, id, version or archive name missing from the build result was `not_met`; it is `unknown`. Both refuse. |
+| `corpus_snapshot_pinned` | No gap found. An empty value on either side is `unknown`, a different one is `not_met`. |
+| `compiler_version_pinned` | No gap found. Same as above. |
+| `leverage_threshold_met` | Fixed. A catalog row of another snapshot, analysis run or rule counted, and so did a score its own components do not give. Both are `unknown`. |
+| `false_positive_budget_met` | Fixed. A catalog row of another snapshot, analysis run or rule counted. It is `unknown`. |
+| `compatibility_tested` | Fixed. A record of another candidate, rule, snapshot or run counted, and so did a dropped held-out result, or a pass its observation does not show. All are `unknown`. A failed one is `not_met`. |
+| `regression_tests_passed` | Fixed. A result of another rule, a fixture that expects the opposite of its class, and a dropped or repeated result counted. All are `unknown`. |
+| `signature_verified` | No gap found. It reads nothing recorded: it verifies the archive's bytes. |
+| `rollback_available` | Fixed. A previous manifest without a signature counted, and so did a document that is not a publication manifest. Both are `unknown`. |
+
 ## Behaviour that changes
 
 An experimental publication started by hand without `previous_release_tag` is now refused. The scheduled
