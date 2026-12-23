@@ -46,6 +46,10 @@ metrics:
     grouping:
       - recurrence_fingerprint
       - event_class
+    rules:
+      - an event is one occurrence
+      - a finding bundle is a census, and a repository counts with its largest one
+      - a finding that is still open at a later scan is not a new occurrence
     outputs:
       - occurrence_count
       - distinct_scope_count

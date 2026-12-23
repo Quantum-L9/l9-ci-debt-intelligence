@@ -20,12 +20,13 @@ def observation(
     validation: str | None = None,
     disposition: str | None = None,
     rule: str | None = "rule-1",
+    contract: str = "contract/v1",
 ) -> LearningObservation:
     return LearningObservation(
         record_id="cr_" + record * 64,
         producer_id="producer",
         event_class="repair_attempt",
-        producer_contract="contract/v1",
+        producer_contract=contract,
         occurrence_scope=scope,
         recurrence_fingerprint=fingerprint * 64,
         canonical_rule_id=rule,
@@ -47,6 +48,19 @@ class MetricTests(unittest.TestCase):
         )
         self.assertEqual(1, len(rows))
         self.assertEqual(3, rows[0]["occurrence_count"])
+        self.assertEqual(2, rows[0]["distinct_scope_count"])
+
+    def test_an_open_finding_does_not_recur_because_it_was_scanned_again(self) -> None:
+        scans = {"a": ("repo-1", 2), "b": ("repo-1", 3), "c": ("repo-1", 3)}
+        scans |= {"d": ("repo-2", 1), "e": ("repo-2", 1)}
+        census = [
+            observation(record, scope, "1", contract="l9.finding-bundle/v1")
+            for record, (scope, found) in scans.items()
+            for _ in range(found)
+        ]
+        events = [observation("f", "repo-1", "1"), observation("g", "repo-1", "1")]
+        rows = recurrence_rows(census + events)
+        self.assertEqual(3 + 1 + 2, rows[0]["occurrence_count"])
         self.assertEqual(2, rows[0]["distinct_scope_count"])
 
     def test_cooccurrence_counts_once_per_scope(self) -> None:

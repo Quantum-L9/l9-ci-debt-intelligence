@@ -154,6 +154,7 @@ channels:
     experimental:
       signature_required: true
       rollback_required: true
+      scheduled_publication: only_to_add_a_rule
     shadow:
       signature_required: true
       rollback_required: true

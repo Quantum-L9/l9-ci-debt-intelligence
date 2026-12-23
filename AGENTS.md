@@ -50,6 +50,8 @@ transitional and are not authoritative Phase 1 implementation packages.
 - Never convert missing effort to zero.
 - Never infer success or failure from missing outcomes.
 - Deduplicate fingerprints within a co-occurrence scope.
+- Count a finding bundle as a census. A finding that is still open at a later
+  scan is not a new occurrence.
 - Sort all report rows deterministically.
 - Hash every analytical report.
 - Do not generate rules, invariants, fixes, or defense packs in analytics.
@@ -66,6 +68,7 @@ transitional and are not authoritative Phase 1 implementation packages.
 ## INTEL-P5 publication rules
 - Publish only verified INTEL-P4 compiler output.
 - Include only promotion-eligible candidates.
+- Publish by schedule on the experimental channel only, and only to add a rule.
 - Pin corpus snapshot, analysis run, compilation, compiler, taxonomy, and SDK
   contract versions.
 - Build byte-reproducible archives.
