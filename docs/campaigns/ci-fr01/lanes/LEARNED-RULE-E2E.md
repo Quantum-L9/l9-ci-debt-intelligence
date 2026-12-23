@@ -302,6 +302,12 @@ Owner: operator.
 
 ## Operator runbook
 
+**Superseded, 2026-12-23.** Steps 1, 2 and 4 no longer need a person on C1 or a
+draft release. `l9-deploy` `corpus-ingest.yml` builds and verifies the snapshot
+and reports its sha256, that private repository keeps the archive, and
+`publish-defense-pack.yml` takes `snapshot_commit`, `snapshot_path` and
+`snapshot_sha256`. The steps below are the record of the earlier route.
+
 ### 0. Preconditions on C1
 
 - The deployed checkout `/opt/l9-ci-debt-intelligence` contains #146 (the

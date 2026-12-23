@@ -3,14 +3,15 @@
 ``publish-defense-pack.yml`` is ``workflow_dispatch``-only, so no pull request
 ever runs it; these tests are the only check on its structure.
 
-* Input. The corpus lives on the C1 ingress host, which no Actions run can
-  reach. The operator builds and verifies a snapshot there with the deployed
-  install and stages it as the ``snapshot.tar.gz`` asset of a draft release.
+* Input. The corpus lives on the C1 ingress host, which no Actions run here
+  can reach. l9-deploy's ``corpus-ingest.yml`` builds and verifies a snapshot
+  there, and that private repository keeps the archive. This job reads it by
+  commit, path and digest, so no person carries a file between the two.
   Everything after the snapshot -- analytics, compilation and publication --
-  runs in the job, so the corpus host computes nothing beyond its own
-  snapshot. The earlier ``compilation_release_tag`` asked the operator to run
-  the compiler on C1, and the ``compilation_artifact`` before it read a
-  current-run artifact that could never exist.
+  runs in the job. Three earlier inputs did not work: a draft release a person
+  had to fill (``snapshot_release_tag``), a compilation the operator had to
+  build on C1 (``compilation_release_tag``), and a current-run artifact that
+  could never exist (``compilation_artifact``).
 * Release. ``gh release create --verify-tag`` aborts when the tag does not
   already exist, and nothing creates ``defense-v<version>`` beforehand, so
   the last step could never succeed.
@@ -18,7 +19,13 @@ ever runs it; these tests are the only check on its structure.
 
 from __future__ import annotations
 
+import hashlib
+import io
+import os
 import re
+import subprocess
+import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -32,7 +39,9 @@ FULL_SHA = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 #: The order the job must run the lifecycle in, by step name.
 LIFECYCLE = (
     "Install Semgrep (isolated)",
-    "Download staged snapshot",
+    "Check the snapshot inputs",
+    "Fetch the verified snapshot",
+    "Check and unpack the snapshot",
     "Locate and verify snapshot",
     "Build and verify analytics",
     "Compile and verify candidates",
@@ -61,12 +70,28 @@ def _step(name: str) -> dict[str, Any]:
 
 
 class PublishWorkflowSnapshotTransportTests(unittest.TestCase):
-    def test_dispatch_names_the_staged_snapshot_only(self) -> None:
+    def test_dispatch_names_one_exact_snapshot(self) -> None:
         # PyYAML reads the bare `on:` key as boolean True.
         inputs = _workflow()[True]["workflow_dispatch"]["inputs"]
-        self.assertTrue(inputs["snapshot_release_tag"]["required"])
-        for retired in ("compilation_release_tag", "compilation_artifact"):
+        for name in ("snapshot_commit", "snapshot_path", "snapshot_sha256"):
+            self.assertTrue(inputs[name]["required"], name)
+        for retired in (
+            "snapshot_release_tag",
+            "compilation_release_tag",
+            "compilation_artifact",
+        ):
             self.assertNotIn(retired, inputs)
+
+    def test_the_read_token_reaches_the_snapshot_checkout_only(self) -> None:
+        token = "${{ secrets.L9_GITHUB_READ_TOKEN }}"
+        holders = [step["name"] for step in _steps() if token in str(step)]
+        self.assertEqual(["Fetch the verified snapshot"], holders)
+        settings = _step("Fetch the verified snapshot")["with"]
+        self.assertEqual("Quantum-L9/l9-deploy", settings["repository"])
+        self.assertEqual("${{ inputs.snapshot_commit }}", settings["ref"])
+        self.assertEqual("${{ inputs.snapshot_path }}", settings["sparse-checkout"])
+        self.assertIs(settings["persist-credentials"], False)
+        self.assertEqual(["workflow_dispatch"], list(_workflow()[True]))
 
     def test_no_step_reads_a_current_run_artifact(self) -> None:
         for step in _steps():
@@ -75,18 +100,58 @@ class PublishWorkflowSnapshotTransportTests(unittest.TestCase):
                 step,
             )
 
-    def test_the_staged_asset_is_downloaded_and_extracted_safely(self) -> None:
-        step = _step("Download staged snapshot")
-        script = step["run"]
-        self.assertIn('gh release download "${STAGING_TAG}"', script)
-        self.assertIn('--repo "${GITHUB_REPOSITORY}"', script)
-        self.assertIn("--pattern snapshot.tar.gz", script)
-        self.assertIn("unsafe member path", script)
-        self.assertIn("--no-same-owner", script)
-        # The input reaches the shell through env, never inline interpolation.
-        self.assertEqual(
-            step["env"]["STAGING_TAG"], "${{ inputs.snapshot_release_tag }}"
-        )
+    def _run(self, name: str, root: Path, **env: str) -> int:
+        """The step's own script, run in ``root`` with these inputs."""
+        return subprocess.run(
+            ["bash", "-c", _step(name)["run"]],
+            cwd=root,
+            env={"PATH": os.environ["PATH"], **env},
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    def test_only_an_exact_campaign_archive_is_accepted(self) -> None:
+        good = {
+            "COMMIT": "a" * 40,
+            "ARCHIVE": "docs/campaigns/ci-learning-mesh/snapshot.tar.gz",
+            "SHA256": "b" * 64,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(0, self._run("Check the snapshot inputs", root, **good))
+            for name, value in (
+                ("COMMIT", "main"),
+                ("ARCHIVE", "docs/campaigns/../../etc/x.tar.gz"),
+                ("ARCHIVE", "environments/prod.tar.gz"),
+                ("SHA256", ""),
+            ):
+                with self.subTest(input=name, value=value):
+                    inputs = {**good, name: value}
+                    self.assertNotEqual(
+                        0, self._run("Check the snapshot inputs", root, **inputs)
+                    )
+
+    def test_the_archive_must_match_its_digest_and_unpack_inside(self) -> None:
+        name = "Check and unpack the snapshot"
+        archive = "docs/campaigns/ci-learning-mesh/snapshot.tar.gz"
+        for case, member, expected in (
+            ("verified", "cs_1/manifest.json", 0),
+            ("altered", "cs_1/manifest.json", 1),
+            ("escaping", "../outside", 1),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / "snapshot-source" / archive
+                path.parent.mkdir(parents=True)
+                with tarfile.open(path, "w:gz") as stream:
+                    stream.addfile(tarfile.TarInfo(member), io.BytesIO())
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                if case == "altered":
+                    digest = "0" * 64
+                code = self._run(name, root, ARCHIVE=archive, SHA256=digest)
+                self.assertEqual(expected, min(code, 1))
+                unpacked = (root / "incoming-snapshot/cs_1/manifest.json").is_file()
+                self.assertEqual(case == "verified", unpacked)
 
     def test_the_job_runs_every_phase_after_the_snapshot_in_order(self) -> None:
         names = [step.get("name") for step in _steps()]
