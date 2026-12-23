@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from itertools import combinations
 from statistics import mean, median
@@ -15,6 +15,30 @@ def percentile_95(values: list[int]) -> float | None:
     ordered = sorted(values)
     rank = max(0, math.ceil(0.95 * len(ordered)) - 1)
     return float(ordered[rank])
+
+
+# A finding bundle is a census: everything one scan found open at one revision.
+CENSUS_CONTRACT = "l9.finding-bundle/v1"
+
+
+def occurrence_count(members: Iterable[LearningObservation]) -> int:
+    """How often one kind of debt occurred, however often it was scanned.
+
+    An event is one occurrence. A census is not: the next night's scan of the
+    same repository, at a new commit, finds most of the same findings still
+    open, so adding censuses up counts the scan schedule. Observations carry no
+    finding identity, so each repository counts with its largest single census.
+    That can miss a finding fixed before another appeared; it never counts one
+    twice.
+    """
+    events = 0
+    censuses: dict[str, Counter[str]] = defaultdict(Counter)
+    for item in members:
+        if item.producer_contract == CENSUS_CONTRACT:
+            censuses[item.occurrence_scope][item.record_id] += 1
+        else:
+            events += 1
+    return events + sum(max(found.values()) for found in censuses.values())
 
 
 def recurrence_rows(
@@ -50,7 +74,7 @@ def recurrence_rows(
                 "recurrence_fingerprint": fingerprint,
                 "event_class": event_class,
                 "canonical_rule_id": canonical_rule_id,
-                "occurrence_count": len(members),
+                "occurrence_count": occurrence_count(members),
                 "distinct_scope_count": len(scopes),
                 "distinct_producer_count": len(producers),
                 "first_scope": scopes[0],
