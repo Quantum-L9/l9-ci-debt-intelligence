@@ -17,10 +17,14 @@ installed on a hosted agent machine, shown to a separate agent on the line it
 had just written, corrected before anything was committed, and reported back
 into the production corpus ([production cycle](#production-cycle-2026-12-23)).
 
-What it does not show yet: a defect prevented in ordinary work, or fewer repeated
-failures. Both need time and are measured from the corpus and the nightlies. Two
-more warnings reached the corpus within hours, from hosted sessions this campaign
-did not set up. The event says a warning was shown, not that anyone acted on it.
+The first unattended night, 2026-12-23, worked from end to end: the scan at
+08:49Z, the ingest at 11:19Z, the publication check at 12:44Z.
+
+What it does not show yet: a defect prevented in ordinary work, or fewer of the
+mistakes the pack warns about. Both need time and are measured from the corpus and
+the nightlies. Seven more warnings reached the corpus within ten hours, from
+hosted sessions this campaign did not set up. The event says a warning was shown,
+not that anyone acted on it.
 
 **Correction, 2026-12-22.** The first version of this record said two corpus
 keys and the telemetry bearer were missing from the vault. All three existed in
@@ -81,6 +85,8 @@ from natural runs only; never lower a threshold) stand.
 | l9-deploy | #192 | `a576390` | The first production snapshot is kept beside the ingest's inputs | O2 |
 | l9-ci-debt-intelligence | #203 | `3c6dff9` | The publish workflow reads the snapshot from `l9-deploy` by commit, path and digest. No draft release, no manual hand-off | O2 |
 | l9-deploy | #193 | `c3f946f` | The ingest takes one night of Core's findings, collected and digest-checked by `scripts/collect-nightly-bundles.py`, and names every eligible rule | U1 |
+| l9-ci-debt-intelligence | #206 | `fdb8098` | The experimental channel publishes by itself when a rule is added. An open finding is counted once, not at every scan | F13 |
+| l9-ci-debt-resolver | #130 | `bacc0dc` | An event can name the repository a central run evaluated, apart from the one that ran it. Off until the version on C1 reads it | F02 |
 | l9-deploy | #196 | `0b0728e` | The ingest runs by itself every night at 11:17Z, on last night's findings, and leaves the installed version alone | U1 |
 | l9-pr-repair | #134 | `9c2531b` | Release 0.5.0, the first tag with the bounded proposer | G03 |
 | l9-ci-debt-resolver | #127 | `3c80143` | Release 0.9.0, repair request v2 | G03 |
@@ -171,7 +177,7 @@ scores 4.25.
 |---|---|---|---|
 | 1 | Failure captured | Operational, nightly only | Pull-request failures produce no event in seven of eight repositories (G08) |
 | 2 | Evidence normalised and published | Operational. Resolver events and, since 2026-12-23, the nightly finding bundles flow by themselves | — |
-| 3 | Correlation and recurrence | Operational for findings. For job failures: fixed and released, not yet observed on two consecutive nights | Core's `resolver-feedback` pin, then the nights of 2026-12-23 and 12-24 |
+| 3 | Correlation and recurrence | Operational for findings. For job failures: seen on one night, 2026-12-23 | The night of 2026-12-24, and O9 |
 | 4 | Remedy selection | Absent by decision: fixes are mined from history (FO-21) | — |
 | 5 | Bounded repair | Hosted round trip on both current mains, request v2 (run 51210065132) | A live signed round trip needs O6. A validated delegated repair needs an SDK analyzer that does not exist (F-2) |
 | 6 | Independent verification | Operational in shadow. One decision per revision since Core #746 | No machine consumer: promotion out of shadow is Core's call |
@@ -224,7 +230,7 @@ server runs (`2435d92`), so it will not refuse a correct key.
 | ID | Finding | Disposition |
 |---|---|---|
 | F01 | Failure fingerprint hashed the raw job log, so every run of one failure was a new failure (56 distinct fingerprints in 56 records) | Fixed, released (Resolver 0.8.0) |
-| F02 | Nightly failures attributed to the calling repository; event identity had no occurrence | Fixed, released |
+| F02 | Nightly failures attributed to the calling repository; event identity had no occurrence | **Half fixed; this row said "fixed" until 2026-12-23.** The identity is fixed and released. The attribution is not: all 13 events of 2026-12-23 name Core, and nine of them are about nine different repositories. FW-D7 keeps the run's repository as it is, so the evaluated one is a second field. Both sides are built. It needs the install on C1 moved first (O9) |
 | F03 | A rebuilt Resolver event became a second corpus record | Fixed on main |
 | F04 | Analytics counted superseded records | Fixed on main |
 | F05 | No editor event could reach a prevention outcome class | Fixed for explicit verdicts. Coverage limit: the language server has no event for a finding an agent corrected without a verdict (`rule_outcome` is declared in its contract and never emitted), so that case records exposure only. Owner: `l9-ci-debt-lsp` |
@@ -279,24 +285,27 @@ Delivered to the Core lane by message; nothing in `l9-ci-core` was patched.
 
 | Measure | Before | After |
 |---|---|---|
-| Distinct fingerprints per repeated nightly failure | 56 of 56 unique | Not yet measurable in production: needs Core's pin and two consecutive nights (2026-12-23, 12-24) |
-| Nightly `REPOSITORY_METADATA` failures in the loop repositories | Three repositories | Fixed at source in all three. `l9-pr-repair` and `l9-assurance` can confirm on the 2026-12-23 nightly; `l9-harness` waits on C5 |
+| Distinct fingerprints per repeated nightly failure | 56 of 56 unique | First night with fingerprint v2 (Core pin `3c80143`, 06:59Z): 13 events, 5 fingerprints. The nine scan failures share one, rightly: all nine tripped the same gate, "apply the ratchet". Whether a failure keeps its fingerprint to the next night shows on 2026-12-24 |
+| Nightly `REPOSITORY_METADATA` failures in the loop repositories | Three repositories, every night | One (joint decision of run 51307438139). `l9-pr-repair` passes. `l9-assurance` is `indeterminate`, a declared absence. `l9-harness` still fails and waits on C5 |
 | Binding proposals the engine could land in this repository without a person | 0 of 2 | 2 of 2 (run 51188429155) |
-| `L9-PYTHON-BROAD-EXCEPT` findings in this repository | 1 (sink run 51014977326) | 0 expected on the 2026-12-23 nightly, after #202 |
-| SDK finding bundles in the production corpus | 0 | 196 |
+| `L9-PYTHON-BROAD-EXCEPT` findings in this repository | 1 (sink run 51014977326) | 0 (sink run 51290723821), after #202 |
+| `L9-PYTHON-BROAD-EXCEPT` open in all 29 scanned repositories | 792 (2026-12-22) | 791 (2026-12-23). Flat: 12 fewer in two repositories, 11 more in three. The pack had been out for eight hours. This is the baseline to judge it by |
+| SDK finding bundles in the production corpus | 0 | 222, the last 26 with nobody starting the run (51319268662: 26 new, 3 already stored) |
 | Published defense packs | 0 | 1 |
-| Prevention events in the production corpus | 0 | 3, two of them from sessions this campaign did not set up |
+| Prevention events in the production corpus | 0 | 8, seven of them from sessions this campaign did not set up |
 | Full-suite feedback events with `no_analysis_run` | 7 of 7 | Unchanged. C6 |
 | Clean code flagged `l9.analysis.incomplete` under an active pack | Observed | None in the rehearsal, under a pack built from real evidence. On agent machines since Cursor-Governance #2318 |
 
-No reduction in repeated failures has been measured in production yet. The
-first that can be is the metadata control on the 2026-12-23 nightly.
+The metadata control is the first measured drop in a repeated failure: two of three
+repositories stopped failing it. No drop in the mistakes the pack warns about has
+been measured yet.
 
 ## Open obligations and owners
 
 | ID | Action | Owner | Blocks |
 |---|---|---|---|
 | O6 | Provision the callback key for a live signed round trip | Founder | Stage 5, delegation |
+| O9 | Approve moving the Intelligence install on C1 from `62e665f` to a version that reads `subject_pseudonym` | Founder | F02: failures filed under the repository they are about |
 | — | More rules a pack may carry: an L9-authored SDK rule, its entry on the reviewed list, and one verified fix each | `l9-ci-sdk`; `l9-ci-debt-intelligence` for the list | The second pack |
 | — | Decide where retirement records are published, and how they are signed | `l9-ci-debt-intelligence` | F08 retirement |
 | — | Contract-id delta analyzer | `l9-ci-sdk` (new work, not built here) | F-2 |

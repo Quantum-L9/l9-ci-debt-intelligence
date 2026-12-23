@@ -42,6 +42,10 @@
       "type": "string",
       "pattern": "^repository_[0-9a-f]{64}$"
     },
+    "subject_pseudonym": {
+      "type": "string",
+      "pattern": "^repository_[0-9a-f]{64}$"
+    },
     "provider": {
       "type": "string",
       "minLength": 1,
