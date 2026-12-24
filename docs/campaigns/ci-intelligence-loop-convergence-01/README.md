@@ -433,6 +433,7 @@ Open:
 - One rule, on the `experimental` channel. `stable` is empty.
 - The pack changes attribution, not detection: the SDK baseline already has the
   rule.
-- `Binding schedule` in `l9-repo-template` ends red in its report job, because
-  `l9-feedback-gateway` and `l9-command-center` have Core pins that no binding
-  covers. Convergence itself works. No session owns this.
+- `Binding schedule` in `l9-repo-template` ended red in its report job on
+  2026-12-24, over Core pins in `l9-feedback-gateway` and `l9-command-center`
+  that nothing covered. Convergence itself worked. The nightly-remediation
+  session owns it; `l9-ci-core` #778 is its fix, not yet seen in a scheduled run.
