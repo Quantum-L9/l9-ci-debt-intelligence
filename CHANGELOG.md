@@ -6,6 +6,16 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ## Unreleased
 
+### Added
+
+- **A measurement of what a shipped rule changes in merged changes.**
+  `effectiveness/prevention.py` reduces one SDK finding bundle, classified
+  against the change's first parent, to an `l9.change-observation/v1`, and a set
+  of them to an `l9.prevention-measurement/v1`: new occurrences per 100
+  evaluated changes before and after the ship time. A change without a complete
+  evaluation is unknown, never zero, and no comparison is stated below 20
+  evaluated changes in each window. There is no command-line entry yet.
+
 ### Changed
 
 - **A scheduled publication says what it did, and a missed ingest is not a
