@@ -253,7 +253,16 @@ def _resolver_feedback_observations(
     if not isinstance(payload, Mapping):
         raise LearningProjectionError("resolver feedback event has no payload object")
 
-    scope, limitations = _scope(payload, record_id)
+    # `repository_pseudonym` is the repository whose run failed. A central run
+    # judges other repositories from its own, and names the evaluated one apart
+    # (Resolver FW-D7). The failure belongs there, beside that repository's
+    # finding bundles, or nine repositories failing once read as one failing
+    # nine times.
+    subject = _pseudonym(payload.get("subject_pseudonym"))
+    if subject is None:
+        scope, limitations = _scope(payload, record_id)
+    else:
+        scope, limitations = subject, []
     failure = payload.get("failure")
     failure_fingerprint = (
         _text(failure.get("fingerprint")) if isinstance(failure, Mapping) else None
@@ -302,7 +311,9 @@ def _resolver_feedback_observations(
                 producer_contract=RESOLVER_CONTRACT,
                 occurrence_scope=scope,
                 recurrence_fingerprint=fingerprint,
-                repository_identity=_pseudonym(payload.get("repository_pseudonym")),
+                repository_identity=(
+                    subject or _pseudonym(payload.get("repository_pseudonym"))
+                ),
                 remediation_class=remediation_class,
                 validation_outcome=validation_outcome,
             )
