@@ -8,6 +8,16 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Changed
 
+- **A scheduled publication says what it did, and a missed ingest is not a
+  quiet night.** A run that published nothing ended green with one line, and
+  it took any snapshot of the last 36 hours without saying whose night it was,
+  so on 2026-12-24 a green run hid that the night's ingest had failed.
+  `publish-defense-pack.yml` now reports `published`, `nothing_new_qualified`
+  or `stopped`, and whether its snapshot is tonight's, in the run summary, the
+  job's outputs and `evidence/publication-outcome.json`. A scheduled run whose
+  snapshot is not from today's ingest ends red at the step "Tonight's ingest
+  kept a snapshot". Nothing new qualifying on tonight's snapshot stays green.
+  The gate report is uploaded with the evidence.
 - **The publish workflow reads the snapshot itself.** `publish-defense-pack.yml`
   takes `snapshot_commit`, `snapshot_path` and `snapshot_sha256` and reads the
   archive from the private `l9-deploy` repository, where the corpus ingest's
