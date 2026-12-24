@@ -26,6 +26,15 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Fixed
 
+- **A defense pack is published only on gates that were checked.** The
+  publisher wrote nine of the ten release gates as a constant `true`, and
+  `rollback_available` was true on the experimental channel with no previous
+  pack. Every gate is now decided from evidence on disk as `met`, `not_met` or
+  `unknown`, and a manifest is written only when all ten are met. The decision
+  is written beside the manifest as `<manifest stem>.gate-report.json`, on
+  refusal too. An experimental publication started by hand now needs
+  `previous_release_tag`, as the contract always required. The manifest keeps
+  its shape. `verify-defense-pack` also refuses a manifest that omits a gate.
 - **An explicit valid-finding disposition is an accepted diagnostic, and a
   reverted quick fix is a reverted quick fix.** No language-server event could
   reach `diagnostic_accepted` or `quick_fix_reverted`, so a rule's prevention
