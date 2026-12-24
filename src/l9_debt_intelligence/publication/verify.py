@@ -12,6 +12,7 @@ from l9_debt_intelligence.snapshots.hashing import (
 
 from .crypto import verify_digest
 from .errors import PublicationVerificationError
+from .gates import GATES
 
 PROHIBITED_MEMBER_TOKENS = (
     "..",
@@ -91,8 +92,11 @@ def verify_publication(
                 )
             if rule["lineage"]["corpus_snapshot"] != pack["corpus_snapshot"]:
                 raise PublicationVerificationError("rule corpus lineage mismatch")
+    # A gate the manifest leaves out was not passed: every gate the contract
+    # names must be recorded, not only the ones that happen to be present.
+    recorded = manifest["publication_gates"]
     failed_gates = [
-        key for key, value in manifest["publication_gates"].items() if value is not True
+        gate for gate in {*GATES, *recorded} if recorded.get(gate) is not True
     ]
     if failed_gates:
         raise PublicationVerificationError(

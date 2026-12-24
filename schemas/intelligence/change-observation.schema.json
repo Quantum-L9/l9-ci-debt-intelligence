@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/change-observation/v1",
+  "title": "L9 Merged Change Observation",
+  "description": "What one merged change added, per evaluated rule. Carries no repository name, path, author or source text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "repository_identity",
+    "change_id",
+    "merged_at",
+    "evaluation",
+    "evaluator",
+    "evaluated_rules"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "l9.change-observation/v1"
+    },
+    "repository_identity": {
+      "description": "Keyed pseudonym of the repository.",
+      "type": "string",
+      "pattern": "^repository_[0-9a-f]{64}$"
+    },
+    "change_id": {
+      "description": "One identity per pull request, the same for a merge commit and a squashed commit.",
+      "type": "string",
+      "pattern": "^change_[0-9a-f]{64}$"
+    },
+    "merged_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "evaluation": {
+      "enum": ["complete", "incomplete", "not_scanned"]
+    },
+    "evaluator": {
+      "description": "Name and version of the SDK and its providers; null when the change was not scanned or a version was not recorded.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._@+-]+$"
+    },
+    "evaluated_rules": {
+      "description": "For a complete evaluation, the rules that ran: a rule that is absent was not evaluated; it did not find zero. For an incomplete one, only rules with a reported new finding: the count is a floor, not an evaluation.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canonical_rule_id",
+          "new_finding_count",
+          "unknown_baseline_count"
+        ],
+        "properties": {
+          "canonical_rule_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "new_finding_count": {
+            "description": "Findings the producer's baseline classified as new.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_baseline_count": {
+            "description": "Findings that cannot be settled: the baseline status is missing, unknown or contradictory, or no canonical rule is named. Above zero, this observation is unknown for the rule.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "evaluation": {
+        "const": "not_scanned"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "evaluator": {
+        "type": "null"
+      },
+      "evaluated_rules": {
+        "maxItems": 0
+      }
+    }
+  }
+}
