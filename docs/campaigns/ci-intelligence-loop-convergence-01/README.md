@@ -359,3 +359,70 @@ Still missing, and not built:
 
 Until both exist, the nightly ingest materializes no outcome of any class,
 this one included.
+
+## 2026-12-24: last-mile activation
+
+Follow-up run, one coding agent, no CTO. It found the loop broken again, because
+C1 had been rebuilt from scratch and the Intelligence install, its ingress and
+the corpus had been made by hand and existed nowhere else. This section replaces
+the obligations table above where the two differ.
+
+### Lifecycle closure matrix
+
+| # | Connection | State | Evidence |
+|---|---|---|---|
+| 1 | CI failure detection | Works | `l9-ci-core` nightly scan and nightly full suite, 28 repositories each |
+| 2 | Revision-bound finding receipt | Works | Bundles of nightly run 51549241322. `l9-core-analysis-run.json` (C6) still has no reader |
+| 3 | Nightly corpus ingestion | Works again; unattended run on the rebuilt host pending | Install and restore are now in `l9-deploy` (#206, ADR 0025). Run 51618458317 restored 842 files, 420 records, `verify-store` valid |
+| 4 | Normalization and deduplication | Works | Same run: 15 bundles accepted, 14 duplicates, 420 to 435 records, 840 earlier files unchanged |
+| 5 | Repair and outcome attribution | Failures: yes. Repairs: no | No live repair loop. See Limitations |
+| 6 | Learning and candidates | Works for one rule | `L9-PYTHON-BROAD-EXCEPT` 4.25, eligible. No producer supplies effort |
+| 7 | Independent qualification | Fails closed | #208: every publication gate is decided from evidence. A missing or failing one refuses to sign |
+| 8 | Signed pack publication | Works, and says what it did | #214: a run reports whether it published, whose night the snapshot is, and how that night's ingest ended. A stale snapshot ends red |
+| 9 | Consumer binding | Works through Core's engine | No pin was edited by hand. Resolver 0.10.0, SDK 2.6.0 and LSP 1.4.0 released 2026-12-24 |
+| 10 | Prevention in Claude Code | Works, as a warning | Cursor-Governance #2340: a failed pack install is retried instead of being cached for six hours. Witness below |
+| 11 | Resolver and PR Repair | Resolver sends and re-sends feedback. PR Repair is not connected | Resolver #131, #132. Neither consumes a defense pack, and no governing document says it should |
+| 12 | Effectiveness feedback | Not computed from production | See Limitations |
+
+### Witness: a known defect in an agent session
+
+On 2026-12-24, in a hosted Claude Code session with `defense-v0.1.0-exp.1`
+active, writing a function with `except Exception:` returned
+`L9-PYTHON-BROAD-EXCEPT` on its `try` statement right after the write. Narrowing
+it to `except OSError:` returned nothing. The file was a scratch file and was
+deleted. This is one deliberate edit, not ordinary work.
+
+### Obligations closed or replaced
+
+- O9 is overtaken: C1 runs `1059326`.
+- O6 is not the only thing missing for a live round trip. There is also no
+  deployed Resolver caller, no PR Repair receiver, no step that applies a
+  proposal and reports its outcome, and nothing that generates a repair.
+- Feedback that could not be delivered used to be lost: the outbox was a hidden
+  folder, which the artifact upload leaves out, and the drain skipped exhausted
+  records. Both are fixed from Resolver 0.10.0 on.
+
+### Limitations
+
+Decided by the founder on 2026-12-24:
+
+- **No live Resolver to PR Repair loop.** "don't build it. Report it as an open
+  limitation."
+- **No defense-pack step in `make pr`.** "no, not now. Keep the edit-time
+  warning. Ask again when a stable pack has several rules and a measured
+  false-positive rate." Nothing blocks a known defect before publication.
+- **Semgrep stays at 1.186.0 here**, against 1.188.0 in Core and in publication.
+  Moving it changes the frozen pack identity (ADR-INTEL-033).
+- **Claude Code only.** Cursor and a local Claude Code terminal were NOT RUN.
+
+Open:
+
+- Delivered LSP events are not retained, and the ingest host has no assembled
+  pack. So the nightly materializes no outcomes, and effectiveness is not
+  computed from production.
+- One rule, on the `experimental` channel. `stable` is empty.
+- The pack changes attribution, not detection: the SDK baseline already has the
+  rule.
+- `Binding schedule` in `l9-repo-template` ends red in its report job, because
+  `l9-feedback-gateway` and `l9-command-center` have Core pins that no binding
+  covers. Convergence itself works.
