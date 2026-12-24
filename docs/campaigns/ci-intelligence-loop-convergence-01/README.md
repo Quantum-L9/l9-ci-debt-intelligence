@@ -392,6 +392,16 @@ active, writing a function with `except Exception:` returned
 it to `except OSError:` returned nothing. The file was a scratch file and was
 deleted. This is one deliberate edit, not ordinary work.
 
+### Feedback delivery on the rebuilt host
+
+- `l9-deploy` run 51668645123 published the ingress behind the Caddy that the
+  Memory 3.4.12 deploy brought to C1. A request without a token gets 401. The
+  repeated ingest of the same night added nothing: 29 duplicates, 435 records.
+- The 8 events that nightly feedback had failed to deliver on 2026-12-24 were
+  delivered by re-running the two Core runs: 51551710520 (6 of 6) and
+  51572373850 (2 of 2). That also shows the senders hold the ingress token.
+- One LSP event from a hosted Claude Code session was accepted (HTTP 201).
+
 ### Obligations closed or replaced
 
 - O9 is overtaken: C1 runs `1059326`.
@@ -425,4 +435,4 @@ Open:
   rule.
 - `Binding schedule` in `l9-repo-template` ends red in its report job, because
   `l9-feedback-gateway` and `l9-command-center` have Core pins that no binding
-  covers. Convergence itself works.
+  covers. Convergence itself works. No session owns this.
