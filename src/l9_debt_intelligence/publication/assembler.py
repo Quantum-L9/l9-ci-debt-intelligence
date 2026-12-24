@@ -221,6 +221,8 @@ def assemble_pack(
             "pack_id": pack_id,
             "pack_version": version,
             "pack_path": destination.as_posix(),
+            # The publisher reads its gate evidence from here.
+            "compilation_path": compilation_path.resolve().as_posix(),
             "archive_path": (destination / archive_name).as_posix(),
             "archive_name": archive_name,
             "archive_sha256": archive_sha256,

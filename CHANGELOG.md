@@ -18,6 +18,16 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Changed
 
+- **A scheduled publication says what it did, and a missed ingest is not a
+  quiet night.** A run that published nothing ended green with one line, and
+  it took any snapshot of the last 36 hours without saying whose night it was,
+  so on 2026-12-24 a green run hid that the night's ingest had failed.
+  `publish-defense-pack.yml` now reports `published`, `nothing_new_qualified`
+  or `stopped`, and whether its snapshot is tonight's, in the run summary, the
+  job's outputs and `evidence/publication-outcome.json`. A scheduled run whose
+  snapshot is not from today's ingest ends red at the step "Tonight's ingest
+  kept a snapshot". Nothing new qualifying on tonight's snapshot stays green.
+  The gate report is uploaded with the evidence.
 - **The publish workflow reads the snapshot itself.** `publish-defense-pack.yml`
   takes `snapshot_commit`, `snapshot_path` and `snapshot_sha256` and reads the
   archive from the private `l9-deploy` repository, where the corpus ingest's
@@ -26,6 +36,15 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Fixed
 
+- **A defense pack is published only on gates that were checked.** The
+  publisher wrote nine of the ten release gates as a constant `true`, and
+  `rollback_available` was true on the experimental channel with no previous
+  pack. Every gate is now decided from evidence on disk as `met`, `not_met` or
+  `unknown`, and a manifest is written only when all ten are met. The decision
+  is written beside the manifest as `<manifest stem>.gate-report.json`, on
+  refusal too. An experimental publication started by hand now needs
+  `previous_release_tag`, as the contract always required. The manifest keeps
+  its shape. `verify-defense-pack` also refuses a manifest that omits a gate.
 - **An explicit valid-finding disposition is an accepted diagnostic, and a
   reverted quick fix is a reverted quick fix.** No language-server event could
   reach `diagnostic_accepted` or `quick_fix_reverted`, so a rule's prevention

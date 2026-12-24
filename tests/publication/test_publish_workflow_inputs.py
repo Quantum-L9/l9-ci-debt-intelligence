@@ -16,6 +16,11 @@ ever runs it; these tests are the only check on it.
   had to fill (``snapshot_release_tag``), a compilation the operator had to
   build on C1 (``compilation_release_tag``), and a current-run artifact that
   could never exist (``compilation_artifact``).
+* Outcome. A run that published nothing ended green with one line in its
+  summary, and a run took any snapshot of the last 36 hours without saying
+  whose night it was, so a night whose ingest failed looked like a quiet one.
+  The run now reports what it did, and a scheduled run whose snapshot is not
+  from today's ingest ends red at a step named for that.
 * Release. ``gh release create --verify-tag`` aborts when the tag does not
   already exist, and nothing creates ``defense-v<version>`` beforehand, so
   the last step could never succeed.
@@ -28,6 +33,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -59,6 +65,9 @@ LIFECYCLE = (
     "Sign defense pack",
     "Verify signed pack",
     "Create immutable GitHub Release",
+    "Report the outcome",
+    "Tonight's ingest kept a snapshot",
+    "Upload pipeline evidence",
 )
 
 
@@ -306,31 +315,253 @@ class ScheduledPublicationTests(unittest.TestCase):
         self.assertEqual("1.0.0", outputs["version"])
         self.assertNotEqual(0, self._settle(COMMIT="a" * 40)[0])
 
+    def _fetch(
+        self, runs: str, kept: str, listed: str
+    ) -> tuple[int, dict[str, str], str]:
+        """Run the fetch step against ingest runs given as ``id day conclusion``.
+
+        ``day`` is ``today`` or ``yesterday``, resolved when ``gh`` is called.
+        """
+        lines = " ".join(
+            f'"{run} $(date -u -d {day} +%Y-%m-%d)T11:17:00Z {conclusion}"'
+            for run, day, conclusion in (line.split() for line in runs.split(","))
+        )
+        self._fake(
+            "gh",
+            'case "$2" in\n'
+            f"*corpus-ingest.yml/runs*) printf '%s\\n' {lines};;\n"
+            f'*/runs/{kept}/artifacts*) echo "5 sha256:{listed}";;\n'
+            f"*/artifacts/5/zip) cat {self.root}/a.zip;;\nesac",
+        )
+        # Each case is its own run, and a run starts without a snapshot.
+        shutil.rmtree(self.root / "snapshot-source", ignore_errors=True)
+        return self._step_outputs("Fetch last night's snapshot")
+
     def test_last_nights_snapshot_comes_from_the_newest_ingest_that_kept_one(
         self,
     ) -> None:
         with zipfile.ZipFile(self.root / "a.zip", "w") as archive:
             archive.writestr("snapshot.tar.gz", b"snapshot")
         digest = hashlib.sha256((self.root / "a.zip").read_bytes()).hexdigest()
-        name = "Fetch last night's snapshot"
+        runs = "42 today success,41 today success"
         for case, kept, listed, expected in (
             ("a dry run came later", "41", digest, 0),
             ("altered", "41", "0" * 64, 1),
             ("none kept", "7", digest, 1),
         ):
             with self.subTest(case=case):
-                self._fake(
-                    "gh",
-                    'case "$2" in\n'
-                    "*corpus-ingest.yml/runs*) printf '42\\n41\\n';;\n"
-                    f'*/runs/{kept}/artifacts*) echo "5 sha256:{listed}";;\n'
-                    f"*/artifacts/5/zip) cat {self.root}/a.zip;;\nesac",
-                )
-                code, outputs, said = self._step_outputs(name)
+                code, outputs, said = self._fetch(runs, kept, listed)
                 self.assertEqual(expected, code, said)
                 if expected == 0:
                     snapshot = hashlib.sha256(b"snapshot").hexdigest()
-                    self.assertEqual({"sha256": snapshot}, outputs)
+                    self.assertEqual(snapshot, outputs["sha256"])
+                    self.assertEqual("41", outputs["snapshot_run"])
+
+    def test_the_fetch_says_whether_the_snapshot_is_tonights(self) -> None:
+        with zipfile.ZipFile(self.root / "a.zip", "w") as archive:
+            archive.writestr("snapshot.tar.gz", b"snapshot")
+        digest = hashlib.sha256((self.root / "a.zip").read_bytes()).hexdigest()
+        for case, runs, kept, code, night, ingest in (
+            ("tonight's", "42 today success", "42", 0, "tonight", "kept_snapshot"),
+            (
+                "tonight's ingest failed",
+                "42 today failure,41 yesterday success",
+                "41",
+                0,
+                "earlier",
+                "failed",
+            ),
+            (
+                "tonight's ingest is still running",
+                "42 today null,41 yesterday success",
+                "41",
+                0,
+                "earlier",
+                "running",
+            ),
+            (
+                "no ingest ran tonight",
+                "41 yesterday success",
+                "41",
+                0,
+                "earlier",
+                "missing",
+            ),
+            (
+                "tonight's ingest kept nothing",
+                "42 today success,41 yesterday success",
+                "41",
+                0,
+                "earlier",
+                "no_snapshot",
+            ),
+            (
+                "a failed ingest keeps no snapshot",
+                "42 today failure",
+                "42",
+                1,
+                "none",
+                "failed",
+            ),
+            ("no ingest at all", "", "7", 1, "none", "missing"),
+        ):
+            with self.subTest(case=case):
+                if runs:
+                    found, outputs, said = self._fetch(runs, kept, digest)
+                else:
+                    self._fake("gh", "true")
+                    found, outputs, said = self._step_outputs(
+                        "Fetch last night's snapshot"
+                    )
+                self.assertEqual(code, found, said)
+                self.assertEqual(night, outputs["snapshot_night"], said)
+                self.assertEqual(ingest, outputs["ingest_tonight"], said)
+
+    def _reported(self, **env: str) -> tuple[dict[str, str], dict[str, Any], str]:
+        given = {
+            "AUTOMATIC": "true",
+            "VERSION": "0.1.0-exp.2",
+            "PUBLISH": "",
+            "ADDED": "",
+            "RELEASED": "",
+            "JOB_STATUS": "success",
+            "SNAPSHOT_NIGHT": "tonight",
+            "INGEST_TONIGHT": "kept_snapshot",
+            "SNAPSHOT_RUN": "42",
+            "SNAPSHOT_CREATED": "2026-12-24T11:17:00Z",
+        } | env
+        (self.root / "summary").unlink(missing_ok=True)
+        code, outputs, said = self._step_outputs("Report the outcome", **given)
+        self.assertEqual(0, code, said)
+        document = json.loads(
+            (self.root / "evidence/publication-outcome.json").read_text("utf-8")
+        )
+        for key in ("publication", "snapshot_night", "ingest_tonight"):
+            self.assertEqual(outputs[key], document[key])
+        summary = (self.root / "summary").read_text(encoding="utf-8")
+        return outputs, document, summary + said
+
+    def test_the_outcome_tells_no_new_pack_from_a_stopped_run(self) -> None:
+        outputs, document, said = self._reported(
+            PUBLISH="true", ADDED="L9-TWO", RELEASED="success"
+        )
+        self.assertEqual("published", outputs["publication"])
+        self.assertEqual("0.1.0-exp.2", document["pack_version"])
+        self.assertEqual(["L9-TWO"], document["rules_added"])
+        self.assertIn("## Published defense pack 0.1.0-exp.2", said)
+
+        outputs, document, said = self._reported(PUBLISH="false")
+        self.assertEqual("nothing_new_qualified", outputs["publication"])
+        self.assertIsNone(document["pack_version"])
+        self.assertEqual([], document["rules_added"])
+        self.assertIn("## No new pack: nothing new qualified", said)
+        self.assertIn("::notice title=No new pack::", said)
+
+        for case, env in (
+            ("stopped before the decision", {"JOB_STATUS": "failure"}),
+            ("refused at signing", {"PUBLISH": "true", "JOB_STATUS": "failure"}),
+            ("a rule lost", {"PUBLISH": "false", "JOB_STATUS": "failure"}),
+            ("nothing recorded", {}),
+        ):
+            with self.subTest(case=case):
+                outputs, document, said = self._reported(**env)
+                self.assertEqual("stopped", outputs["publication"])
+                self.assertIsNone(document["pack_version"])
+                self.assertIn("::error title=No new pack::", said)
+
+    def test_the_outcome_names_the_gates_a_refusal_reported(self) -> None:
+        report = self.root / "dist/publication-manifest.gate-report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text(
+            json.dumps(
+                {
+                    "gates": {
+                        "schema_valid": {"status": "met"},
+                        "leverage_threshold_met": {"status": "not_met"},
+                        "compatibility_tested": {"status": "unknown"},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        _, document, said = self._reported(PUBLISH="true", JOB_STATUS="failure")
+        self.assertEqual(
+            ["leverage_threshold_met (not_met)", "compatibility_tested (unknown)"],
+            document["gates_not_met"],
+        )
+        self.assertIn("Gates not met: leverage_threshold_met (not_met)", said)
+
+    def test_the_outcome_says_where_the_snapshot_came_from(self) -> None:
+        for case, env, night, ingest, text in (
+            ("tonight's", {}, "tonight", "kept_snapshot", "tonight's ingest, run 42"),
+            (
+                "reused",
+                {"SNAPSHOT_NIGHT": "earlier", "INGEST_TONIGHT": "failed"},
+                "earlier",
+                "failed",
+                "**Snapshot reused from an earlier night**",
+            ),
+            (
+                "none",
+                {"SNAPSHOT_NIGHT": "none", "INGEST_TONIGHT": "missing"},
+                "none",
+                "missing",
+                "**No snapshot.** Tonight's ingest: missing.",
+            ),
+            (
+                "the fetch never settled it",
+                {"SNAPSHOT_NIGHT": "", "INGEST_TONIGHT": "", "JOB_STATUS": "failure"},
+                "unknown",
+                "unknown",
+                "**Snapshot origin unknown**",
+            ),
+            (
+                "named by hand",
+                {"AUTOMATIC": "false", "SNAPSHOT_NIGHT": "", "INGEST_TONIGHT": ""},
+                "named",
+                "not_checked",
+                "the one this request named",
+            ),
+        ):
+            with self.subTest(case=case):
+                outputs, _, said = self._reported(PUBLISH="false", **env)
+                self.assertEqual(night, outputs["snapshot_night"])
+                self.assertEqual(ingest, outputs["ingest_tonight"])
+                self.assertIn(text, said)
+
+    def test_a_scheduled_run_without_tonights_snapshot_does_not_end_green(
+        self,
+    ) -> None:
+        name = "Tonight's ingest kept a snapshot"
+        for night, code in (("tonight", 0), ("earlier", 1), ("none", 1), ("", 1)):
+            with self.subTest(night=night):
+                found, _, said = self._step_outputs(
+                    name, SNAPSHOT_NIGHT=night, INGEST_TONIGHT="failed"
+                )
+                self.assertEqual(code, found, said)
+                if code:
+                    self.assertIn("::error title=Ingest missing::", said)
+        # It runs whatever came before, and only for the schedule's request: a
+        # named snapshot is not a night's.
+        self.assertEqual(
+            "${{ always() && steps.request.outputs.automatic == 'true' }}",
+            _step(name)["if"],
+        )
+        self.assertEqual("always()", _step("Report the outcome")["if"])
+        self.assertEqual(
+            "${{ steps.outcome.outputs.snapshot_night }}",
+            _step(name)["env"]["SNAPSHOT_NIGHT"],
+        )
+
+    def test_the_outcome_is_readable_outside_the_run(self) -> None:
+        outputs = _workflow()["jobs"]["publish"]["outputs"]
+        for key in ("publication", "snapshot_night", "ingest_tonight"):
+            self.assertEqual(f"${{{{ steps.outcome.outputs.{key} }}}}", outputs[key])
+        uploaded = _step("Upload pipeline evidence")
+        self.assertEqual("always()", uploaded["if"])
+        paths = uploaded["with"]["path"].split()
+        self.assertIn("evidence/", paths)
+        self.assertIn("dist/publication-manifest.gate-report.json", paths)
 
     def test_by_itself_it_publishes_only_to_add_a_rule(self) -> None:
         for case, automatic, built, code, publish in (

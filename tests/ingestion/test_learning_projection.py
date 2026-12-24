@@ -209,6 +209,20 @@ class ResolverFeedbackGrain(unittest.TestCase):
         self.assertEqual(observation["validation_outcome"], "passed")
         self.assertTrue(observation["occurrence_scope"].startswith("repository_"))
 
+    def test_a_failure_belongs_to_the_repository_the_job_evaluated(self) -> None:
+        event = _resolver_event()
+        host = event["payload"]["repository_pseudonym"]
+        evaluated = "repository_" + "e" * 64
+        for subject, expected in ((None, host), (evaluated, evaluated)):
+            with self.subTest(subject=subject):
+                if subject is not None:
+                    event["payload"]["subject_pseudonym"] = subject
+                [observation], _ = LearningProjector().project(
+                    event, record_id=RECORD_ID
+                )
+                self.assertEqual(expected, observation["occurrence_scope"])
+                self.assertEqual(expected, observation["repository_identity"])
+
     def test_bucketed_duration_does_not_become_a_number(self) -> None:
         """The producer reports a bucket; inventing minutes would invent precision."""
         observations, limitations = LearningProjector().project(
