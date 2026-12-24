@@ -6,6 +6,13 @@ name: Publish signed defense pack
 # hand with nothing named, it does the same. Started with a snapshot, a version
 # and a channel, it publishes exactly that, and shadow and stable are only ever
 # published that way.
+#
+# A run says what it did in its summary, in the job's outputs and in
+# evidence/publication-outcome.json: whether it published, published nothing
+# because nothing new qualified, or stopped; and whether its snapshot came from
+# today's ingest. A scheduled run whose snapshot did not come from today's
+# ingest ends red at the step "Tonight's ingest kept a snapshot", whatever else
+# it did, so a missed ingest never looks like a quiet night.
 on:
   schedule:
     - cron: "43 12 * * *"
@@ -60,6 +67,10 @@ jobs:
     timeout-minutes: 30
     environment:
       name: defense-${{ inputs.channel || 'experimental' }}
+    outputs:
+      publication: ${{ steps.outcome.outputs.publication }}
+      snapshot_night: ${{ steps.outcome.outputs.snapshot_night }}
+      ingest_tonight: ${{ steps.outcome.outputs.ingest_tonight }}
     steps:
       - name: Checkout immutable revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -172,18 +183,51 @@ jobs:
           set -euo pipefail
           source=repos/Quantum-L9/l9-deploy/actions
           since="$(date -u -d '36 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          today="$(date -u +%Y-%m-%d)"
+          # Every ingest of the window, newest first, whatever its conclusion:
+          # one that failed today is what says tonight's snapshot is missing.
           runs="$(
-            gh api "${source}/workflows/corpus-ingest.yml/runs?branch=main&status=success&created=%3E%3D${since}&per_page=20" \
-              --jq '.workflow_runs[].id'
+            gh api "${source}/workflows/corpus-ingest.yml/runs?branch=main&created=%3E%3D${since}&per_page=30" \
+              --jq '.workflow_runs[] | "\(.id) \(.created_at) \(.conclusion)"'
           )"
           found=""
-          for run in ${runs}; do
+          kept=""
+          while read -r run created conclusion; do
+            [[ "${conclusion}" == success ]] || continue
             found="$(
               gh api "${source}/runs/${run}/artifacts?name=corpus-snapshot-${run}" \
                 --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.digest)"'
             )"
-            [[ -z "${found}" ]] || break
-          done
+            if [[ -n "${found}" ]]; then
+              kept="${run} ${created}"
+              break
+            fi
+          done <<< "${runs}"
+          # Tonight is today's UTC date: the ingest starts at 11:17Z and this
+          # job at 12:43Z.
+          tonight="$(awk -v day="${today}" 'index($2, day) == 1 {print $3}' <<< "${runs}")"
+          if [[ -z "${tonight}" ]]; then
+            ingest_tonight=missing
+          elif ! grep -qx success <<< "${tonight}"; then
+            ingest_tonight=failed
+            ! grep -qx null <<< "${tonight}" || ingest_tonight=running
+          elif [[ "${kept#* }" == "${today}"* ]]; then
+            ingest_tonight=kept_snapshot
+          else
+            ingest_tonight=no_snapshot
+          fi
+          snapshot_night=none
+          if [[ "${ingest_tonight}" == kept_snapshot ]]; then
+            snapshot_night=tonight
+          elif [[ -n "${found}" ]]; then
+            snapshot_night=earlier
+          fi
+          {
+            echo "ingest_tonight=${ingest_tonight}"
+            echo "snapshot_night=${snapshot_night}"
+            echo "snapshot_run=${kept% *}"
+            echo "snapshot_created=${kept#* }"
+          } >> "${GITHUB_OUTPUT}"
           if [[ -z "${found}" ]]; then
             echo "no corpus ingest of the last 36 hours kept a snapshot" >&2
             exit 1
@@ -340,6 +384,7 @@ jobs:
             [[ -n "${added}" ]] || publish=false
             echo "Published already: $(paste -s -d ' ' published). New: ${added:-none}." \
               | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "added=${added}" >> "${GITHUB_OUTPUT}"
           fi
           echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
       - name: Restore signing key
@@ -417,6 +462,7 @@ jobs:
       # the revision that built the pack. `--verify-tag` aborted on a missing
       # tag, so no release could ever be created.
       - name: Create immutable GitHub Release
+        id: release
         if: ${{ steps.decide.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -436,6 +482,106 @@ jobs:
             --title "L9 Defense Pack ${{ steps.request.outputs.version }}" \
             --notes "Channel: ${{ inputs.channel || 'experimental' }}" \
             --target "${GITHUB_SHA}"
+      # What this run did, where a person reads it (the summary) and where a
+      # program does (the job's outputs and evidence/publication-outcome.json).
+      # Publishing nothing because nothing new qualified is a result; stopping
+      # is not, and neither is a snapshot that is not tonight's.
+      - name: Report the outcome
+        id: outcome
+        if: always()
+        env:
+          AUTOMATIC: ${{ steps.request.outputs.automatic }}
+          VERSION: ${{ steps.request.outputs.version }}
+          PUBLISH: ${{ steps.decide.outputs.publish }}
+          ADDED: ${{ steps.decide.outputs.added }}
+          RELEASED: ${{ steps.release.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          SNAPSHOT_NIGHT: ${{ steps.nightly.outputs.snapshot_night }}
+          INGEST_TONIGHT: ${{ steps.nightly.outputs.ingest_tonight }}
+          SNAPSHOT_RUN: ${{ steps.nightly.outputs.snapshot_run }}
+          SNAPSHOT_CREATED: ${{ steps.nightly.outputs.snapshot_created }}
+        run: |
+          set -euo pipefail
+          if [[ "${RELEASED}" == success ]]; then
+            publication=published
+            headline="Published defense pack ${VERSION}"
+          elif [[ "${PUBLISH}" == false && "${JOB_STATUS}" == success ]]; then
+            publication=nothing_new_qualified
+            headline="No new pack: nothing new qualified"
+          else
+            publication=stopped
+            headline="No new pack: the run stopped before publishing"
+          fi
+          if [[ "${AUTOMATIC}" == false ]]; then
+            SNAPSHOT_NIGHT=named
+            INGEST_TONIGHT=not_checked
+          fi
+          snapshot_night="${SNAPSHOT_NIGHT:-unknown}"
+          ingest_tonight="${INGEST_TONIGHT:-unknown}"
+          refused=""
+          report=dist/publication-manifest.gate-report.json
+          if [[ -f "${report}" ]]; then
+            refused="$(
+              jq -r '.gates | to_entries
+                | map(select(.value.status != "met") | "\(.key) (\(.value.status))")
+                | join(", ")' "${report}"
+            )"
+          fi
+          {
+            echo "publication=${publication}"
+            echo "snapshot_night=${snapshot_night}"
+            echo "ingest_tonight=${ingest_tonight}"
+          } >> "${GITHUB_OUTPUT}"
+          mkdir -p evidence
+          jq -n \
+            --arg publication "${publication}" \
+            --arg version "${VERSION}" \
+            --arg added "${ADDED}" \
+            --arg refused "${refused}" \
+            --arg snapshot_night "${snapshot_night}" \
+            --arg ingest_tonight "${ingest_tonight}" \
+            --arg snapshot_run "${SNAPSHOT_RUN}" \
+            --arg snapshot_created "${SNAPSHOT_CREATED}" \
+            '{
+              publication: $publication,
+              pack_version: (if $publication == "published" then $version else null end),
+              rules_added: ($added | split(" ") | map(select(. != ""))),
+              gates_not_met: ($refused | split(", ") | map(select(. != ""))),
+              snapshot_night: $snapshot_night,
+              ingest_tonight: $ingest_tonight,
+              snapshot_run: (if $snapshot_run == "" then null else $snapshot_run end),
+              snapshot_created: (if $snapshot_created == "" then null else $snapshot_created end)
+            }' > evidence/publication-outcome.json
+          {
+            echo "## ${headline}"
+            echo
+            [[ -z "${refused}" ]] || echo "- Gates not met: ${refused}"
+            case "${snapshot_night}" in
+              tonight) echo "- Snapshot: tonight's ingest, run ${SNAPSHOT_RUN}." ;;
+              earlier) echo "- **Snapshot reused from an earlier night** (ingest run ${SNAPSHOT_RUN}, ${SNAPSHOT_CREATED}). Tonight's ingest: ${ingest_tonight}." ;;
+              none) echo "- **No snapshot.** Tonight's ingest: ${ingest_tonight}." ;;
+              named) echo "- Snapshot: the one this request named." ;;
+              *) echo "- **Snapshot origin unknown**: the run stopped before it was settled." ;;
+            esac
+          } >> "${GITHUB_STEP_SUMMARY}"
+          case "${publication}" in
+            published) ;;
+            nothing_new_qualified) echo "::notice title=No new pack::nothing new qualified" ;;
+            *) echo "::error title=No new pack::the run stopped before publishing" ;;
+          esac
+      # Last, so that everything a reused snapshot can still show is shown. A
+      # run that could not say where its snapshot came from fails here too.
+      - name: Tonight's ingest kept a snapshot
+        if: ${{ always() && steps.request.outputs.automatic == 'true' }}
+        env:
+          SNAPSHOT_NIGHT: ${{ steps.outcome.outputs.snapshot_night }}
+          INGEST_TONIGHT: ${{ steps.outcome.outputs.ingest_tonight }}
+        run: |
+          set -euo pipefail
+          if [[ "${SNAPSHOT_NIGHT}" != tonight ]]; then
+            echo "::error title=Ingest missing::this run did not use a snapshot of tonight's ingest (snapshot: ${SNAPSHOT_NIGHT:-unknown}, tonight's ingest: ${INGEST_TONIGHT:-unknown})"
+            exit 1
+          fi
       - name: Upload pipeline evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -445,6 +591,7 @@ jobs:
             evidence/
             dist/build-result.json
             dist/publication-manifest.json
+            dist/publication-manifest.gate-report.json
             dist/verification.json
           if-no-files-found: warn
       - name: Remove private key

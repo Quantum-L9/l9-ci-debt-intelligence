@@ -30,3 +30,22 @@ pack does not carry.
 - **Shadow and stable never publish this way.** They need a request that names
   the snapshot, the version and the channel.
 - **To stop it,** disable the workflow, or remove its `schedule`.
+
+## Amendment 2, 2026-12-24: a scheduled run reports its outcome
+
+The run of 2026-12-24 ended green, published nothing and compiled the snapshot
+of 2026-12-23, because that night's ingest had failed. Nothing in the run said
+so. Amendment 1's 36 hours stand: an earlier snapshot is still compiled, and a
+rule it qualifies is still published.
+
+- **Three outcomes.** `published`, `nothing_new_qualified` and `stopped`, in the
+  run summary, the job's outputs and `evidence/publication-outcome.json`. Only
+  the third is a failure of publication.
+- **Tonight is today's UTC date.** The ingest starts at 11:17Z and this job at
+  12:43Z. The run records `snapshot_night` (`tonight`, `earlier`, `none`, or
+  `named` for a request made by hand) and `ingest_tonight` (`kept_snapshot`,
+  `no_snapshot`, `failed`, `running`, `missing`).
+- **A scheduled run without tonight's snapshot ends red,** at the step
+  "Tonight's ingest kept a snapshot", after everything else has run. An ingest
+  that succeeded today and kept no snapshot counts as no snapshot: the run
+  cannot tell that from a snapshot that was lost.
