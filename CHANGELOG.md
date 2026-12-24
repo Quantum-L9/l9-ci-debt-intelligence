@@ -15,6 +15,17 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
   evaluated changes before and after the ship time. A change without a complete
   evaluation is unknown, never zero, and no comparison is stated below 20
   evaluated changes in each window. There is no command-line entry yet.
+- **A corrected warning is counted, as its own outcome class.** The language
+  server's `rule_outcome` / `finding_resolved` event was stored in the corpus
+  and refused by `materialize-outcomes` as `event_type_not_an_outcome`. It now
+  becomes the outcome class `finding_resolved`, the one class added to
+  `l9.effectiveness-outcome/v1` (ADR-INTEL-035, founder decision of
+  2026-12-24). An effectiveness report carries it as `resolved_finding_count`
+  per rule and per pack. It is never a prevention or an acceptance, and it is
+  in no other count, ratio, sample size, recommendation or drift state. Every
+  other rule outcome is refused as `rule_outcome_without_an_outcome_class`.
+  Not built: nothing retains delivered LSP events and no assembled pack is on
+  the ingest host, so the nightly ingest still materializes no outcomes.
 
 ### Changed
 

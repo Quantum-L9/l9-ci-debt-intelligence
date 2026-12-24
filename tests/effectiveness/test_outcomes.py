@@ -423,8 +423,44 @@ class OutcomeMaterializationTests(unittest.TestCase):
         )
         self.assert_not_eligible(document, "disposition_not_false_positive")
 
+    def test_a_resolved_finding_is_its_own_outcome_class(self) -> None:
+        # The founder's decision of 2026-12-24 (ADR-INTEL-035): one separate
+        # class, never a prevention or an acceptance.
+        document = self.commit(
+            self.event(event_type="rule_outcome", outcome="finding_resolved")
+        )
+        disposition = self.only(document)
+        self.assertEqual("accepted", disposition["status"])
+        self.assertEqual("finding_resolved", disposition["outcome_class"])
+        [stored] = self.store.load()
+        self.assertEqual("finding_resolved", stored["outcome_class"])
+        self.assertEqual("LSP", stored["surface"])
+
+    def test_a_rule_outcome_with_no_outcome_class_is_not_eligible(self) -> None:
+        # The producer's other declared rule outcomes, and an absent one, are
+        # not a resolved finding and are not turned into one.
+        for value in (
+            "finding_present",
+            "finding_persisted",
+            "finding_dismissed",
+            "finding_dispositioned",
+            "resolved",
+            None,
+        ):
+            with self.subTest(outcome=value):
+                document = self.commit(
+                    self.event(
+                        f"lsp_evt_ro_{value}",
+                        event_type="rule_outcome",
+                        outcome=value,
+                    )
+                )
+                self.assert_not_eligible(
+                    document, "rule_outcome_without_an_outcome_class"
+                )
+
     def test_event_type_without_an_outcome_is_not_eligible(self) -> None:
-        for event_type in ("quick_fix_offered", "pack_activated", "rule_outcome"):
+        for event_type in ("quick_fix_offered", "quick_fix_rejected", "pack_activated"):
             with self.subTest(event_type=event_type):
                 document = self.commit(
                     self.event(f"lsp_evt_{event_type}", event_type=event_type)

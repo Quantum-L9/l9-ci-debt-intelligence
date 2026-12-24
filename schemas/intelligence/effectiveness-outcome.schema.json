@@ -68,6 +68,7 @@
         "confirmed_false_positive",
         "quick_fix_applied",
         "quick_fix_reverted",
+        "finding_resolved",
         "repair_succeeded",
         "repair_failed",
         "repair_partial",

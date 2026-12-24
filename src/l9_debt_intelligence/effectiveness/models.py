@@ -3,6 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+#: The one outcome class for a finding the producer reports as resolved: a
+#: published finding that is gone from the next complete analysis. It states
+#: that a warning was corrected and nothing else (ADR-INTEL-035). It is not a
+#: prevention, an acceptance, a detection or an unknown, so it is counted in
+#: `resolved_finding_count` and in no other count, ratio or recommendation.
+RESOLVED_FINDING_OUTCOME = "finding_resolved"
+
 
 @dataclass(frozen=True)
 class Outcome:

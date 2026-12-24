@@ -51,6 +51,7 @@ outcome_classes:
     - confirmed_false_positive
     - quick_fix_applied
     - quick_fix_reverted
+    - finding_resolved
     - rule_not_evaluated
     - evaluation_incomplete
   repair:
@@ -95,6 +96,7 @@ measurement:
     - quick_fix_reverted_count
     - repair_success_count
     - repair_failure_count
+    - resolved_finding_count
     - prevention_ratio
     - escape_ratio
     - false_positive_ratio
@@ -111,6 +113,49 @@ measurement:
     - unknown_ratio
     - p95_latency_ms
     - coverage_ratio
+    - resolved_finding_count
+  resolved_finding:
+    decision: ADR-INTEL-035, founder decision of 2026-12-24
+    outcome_class: finding_resolved
+    surface: LSP
+    producer_event: l9.telemetry-event/v1 rule_outcome with outcome finding_resolved
+    meaning: >
+      A finding the language server published is gone from the next complete
+      analysis of the same document. It states that a warning was corrected.
+      It does not state who corrected it, why, or that the rule prevented a
+      defect.
+    counted_in:
+      - resolved_finding_count
+    never_counted_in:
+      - evaluation_count
+      - known_outcome_count
+      - unknown_outcome_count
+      - prevention_count
+      - detection_count
+      - escape_count
+      - false_positive_count
+      - accepted_diagnostic_count
+      - dismissed_diagnostic_count
+      - quick_fix_applied_count
+      - quick_fix_reverted_count
+      - repair_success_count
+      - repair_failure_count
+      - prevention_ratio
+      - escape_ratio
+      - false_positive_ratio
+      - quick_fix_revert_ratio
+      - repair_success_ratio
+      - unknown_ratio
+      - p95_latency_ms
+      - observed_rule_count
+      - coverage_ratio
+      - observation_count
+      - minimum_sample_sizes
+      - recommendations
+      - drift
+    derivation: >
+      No prevention, acceptance or other outcome is derived from a resolved
+      finding, and no ratio takes it as numerator or denominator.
   merged_change_prevention:
     question: >
       How many new occurrences of a rule's defect arrive in merged changes,

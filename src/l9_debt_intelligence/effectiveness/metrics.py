@@ -5,6 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
+from .models import RESOLVED_FINDING_OUTCOME
+
 UNKNOWN_OUTCOMES = {
     "rule_not_evaluated",
     "evaluation_incomplete",
@@ -31,6 +33,22 @@ REPAIR_FAILURE = {
     "repair_failed",
     "repair_rolled_back",
 }
+#: Reported on their own and measured nowhere else (ADR-INTEL-035). A resolved
+#: finding is removed before any other class is counted, so it cannot reach a
+#: count, a denominator, a ratio, a latency percentile, the sample size a
+#: recommendation is gated on, or pack coverage.
+RESOLVED_FINDING_OUTCOMES = frozenset({RESOLVED_FINDING_OUTCOME})
+
+
+def is_resolved_finding(outcome: dict[str, Any]) -> bool:
+    return outcome["outcome_class"] in RESOLVED_FINDING_OUTCOMES
+
+
+def measured_outcomes(
+    outcomes: Iterable[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The outcomes every metric other than `resolved_finding_count` reads."""
+    return [outcome for outcome in outcomes if not is_resolved_finding(outcome)]
 
 
 def ratio(
@@ -61,7 +79,8 @@ def rule_metrics(
         grouped[outcome["canonical_rule_id"]].append(outcome)
     rows: list[dict[str, Any]] = []
     for rule_id in sorted(grouped):
-        items = grouped[rule_id]
+        resolved_finding = sum(is_resolved_finding(item) for item in grouped[rule_id])
+        items = measured_outcomes(grouped[rule_id])
         classes = [item["outcome_class"] for item in items]
         unknown_count = sum(value in UNKNOWN_OUTCOMES for value in classes)
         known_count = len(classes) - unknown_count
@@ -100,6 +119,7 @@ def rule_metrics(
                 "quick_fix_reverted_count": quick_fix_reverted,
                 "repair_success_count": repair_success,
                 "repair_failure_count": repair_failure,
+                "resolved_finding_count": resolved_finding,
                 "prevention_ratio": ratio(
                     prevention,
                     evaluated_for_prevention,
@@ -150,9 +170,12 @@ def pack_metrics(
         for row in rows
         if isinstance(row["p95_latency_ms"], int)
     ]
+    # A rule seen only through resolved findings has a row that carries that
+    # count and no evaluation; it is not an observed rule for coverage.
+    observed_rule_count = sum(int(row["evaluation_count"]) > 0 for row in rows)
     return {
         "active_rule_count": active_rule_count,
-        "observed_rule_count": len(rows),
+        "observed_rule_count": observed_rule_count,
         "evaluation_count": evaluation_count,
         "prevention_ratio": weighted_ratio(
             rows,
@@ -187,7 +210,10 @@ def pack_metrics(
         ),
         "p95_latency_ms": p95(latencies),
         "coverage_ratio": ratio(
-            len(rows),
+            observed_rule_count,
             active_rule_count,
+        ),
+        "resolved_finding_count": sum(
+            int(row["resolved_finding_count"]) for row in rows
         ),
     }
