@@ -7,9 +7,9 @@ The corpus keeps a content hash only, so the command is given that same batch
 again. This drives that exact path through the ingress handler and the CLI.
 
 It also pins what the command does with the LSP's `rule_outcome` /
-`finding_resolved` event: `l9.effectiveness-outcome/v1` has no class for a
-finding that is no longer reported, so the event is refused by name and no
-outcome is inferred from it.
+`finding_resolved` event: it becomes the one `finding_resolved` outcome class
+(ADR-INTEL-035, founder decision of 2026-12-24), and the report built from the
+store counts it as a resolved finding and as nothing else.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from l9_debt_intelligence.cli import main
+from l9_debt_intelligence.effectiveness.builder import build_effectiveness_report
 from l9_debt_intelligence.effectiveness.storage import OutcomeStore
 from l9_debt_intelligence.ingestion.http_ingress import (
     DEFAULT_PATH,
@@ -175,18 +176,67 @@ class MaterializeFromIngressBatchTests(unittest.TestCase):
         )
         self.assertEqual(2, len(OutcomeStore(self.store_root).load()))
 
-    def test_a_resolved_finding_is_refused_by_name_not_counted(self) -> None:
+    def test_a_resolved_finding_is_counted_as_resolved_and_nothing_else(self) -> None:
         self.deliver(
-            [self.event(1, event_type="rule_outcome", outcome="finding_resolved")]
+            [
+                self.event(1, event_type="rule_outcome", outcome="finding_resolved"),
+                # The server knows a finding of the rule was resolved, not which.
+                self.event(
+                    2,
+                    event_type="rule_outcome",
+                    outcome="finding_resolved",
+                    finding_id=None,
+                    analysis_request_id=None,
+                ),
+                self.event(3, event_type="rule_outcome", outcome="finding_persisted"),
+            ]
         )
         result = self.materialize()
         self.assertEqual(
-            {"accepted": 0, "duplicate": 0, "not_eligible": 1}, result["counts"]
+            {"accepted": 2, "duplicate": 0, "not_eligible": 1}, result["counts"]
         )
         self.assertEqual(
-            {"event_type_not_an_outcome": 1}, result["not_eligible_reasons"]
+            {"rule_outcome_without_an_outcome_class": 1},
+            result["not_eligible_reasons"],
         )
-        self.assertEqual((), OutcomeStore(self.store_root).load())
+        self.assertEqual(
+            ["finding_resolved", "finding_resolved", None],
+            [item["outcome_class"] for item in result["dispositions"]],
+        )
+        stored = OutcomeStore(self.store_root).load()
+        self.assertEqual(
+            ["finding_resolved", "finding_resolved"],
+            [record["outcome_class"] for record in stored],
+        )
+
+        built = build_effectiveness_report(
+            store_root=self.store_root,
+            defense_pack_path=self.pack_path / "defense-pack.json",
+            reports_root=self.root / "reports",
+        )
+        report = json.loads(Path(built["report_path"]).read_text(encoding="utf-8"))
+        [row] = report["rule_metrics"]
+        self.assertEqual(2, row["resolved_finding_count"])
+        self.assertEqual(2, report["pack_metrics"]["resolved_finding_count"])
+        for field, value in row.items():
+            if field in ("canonical_rule_id", "resolved_finding_count"):
+                continue
+            with self.subTest(field=field):
+                self.assertIn(value, (0, None))
+        self.assertEqual(0, report["observation_count"])
+        self.assertEqual(0, report["pack_metrics"]["evaluation_count"])
+        self.assertEqual(0, report["pack_metrics"]["observed_rule_count"])
+        self.assertIsNone(report["pack_metrics"]["prevention_ratio"])
+        self.assertEqual(
+            ["pack"], [item["scope"] for item in report["recommendations"]]
+        )
+        self.assertEqual("insufficient_evidence", report["recommendations"][0]["state"])
+
+        # The nightly job re-presents every delivered event; nothing doubles.
+        again = self.materialize()
+        self.assertEqual(
+            {"accepted": 0, "duplicate": 2, "not_eligible": 1}, again["counts"]
+        )
 
     def test_a_night_with_no_delivered_events_writes_nothing(self) -> None:
         _service(self.corpus_root).store.initialize()

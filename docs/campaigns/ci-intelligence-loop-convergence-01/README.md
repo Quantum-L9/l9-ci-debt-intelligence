@@ -334,3 +334,28 @@ Advisory claims registered under this campaign, by lane: `RES-IDENTITY`,
 Three claims from 2026-12-04 (`RES-VALIDATE`, `PR-ACTIVATE`, `INT-OUTCOME`)
 are still in the registry. Their session has been idle since 2026-12-05 and
 its work merged (Intelligence #122). They are stale and should be released.
+
+## 2026-12-24: a resolved finding is counted as its own outcome class
+
+Founder decision, typed 2026-12-24: "Counting corrections: yes. Add one
+separate outcome class for a resolved finding. Never count it as prevented or
+accepted. Report event retention as still missing; don't build a store."
+
+This supersedes the F05 row above where it says `rule_outcome` is never
+emitted. `l9-ci-debt-lsp` #143 emits `rule_outcome` / `finding_resolved`, and
+Intelligence now maps it to the outcome class `finding_resolved`
+(ADR-INTEL-035). It is reported as `resolved_finding_count` and is in no
+prevention, acceptance or other metric, sample size, recommendation or drift
+state. The scorer and the publication gates do not read outcomes, so neither
+changes.
+
+Still missing, and not built:
+
+- Retention of delivered LSP events for materialization. The corpus keeps a
+  content hash of each event, and `materialize-outcomes` must be given the
+  delivered documents again. Nothing keeps them.
+- An assembled pack on the ingest host. Nothing there supplies a
+  `defense-pack.json`; packs are assembled in the publish workflow.
+
+Until both exist, the nightly ingest materializes no outcome of any class,
+this one included.

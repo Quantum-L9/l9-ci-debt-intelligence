@@ -7,7 +7,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 from .errors import OutcomeValidationError
-from .models import Outcome
+from .models import RESOLVED_FINDING_OUTCOME, Outcome
 
 SURFACE_OUTCOMES = {
     "CI": {
@@ -24,6 +24,7 @@ SURFACE_OUTCOMES = {
         "confirmed_false_positive",
         "quick_fix_applied",
         "quick_fix_reverted",
+        RESOLVED_FINDING_OUTCOME,
         "rule_not_evaluated",
         "evaluation_incomplete",
     },

@@ -13,7 +13,7 @@ from l9_debt_intelligence.snapshots.hashing import (
     sha256_bytes,
 )
 
-from .metrics import pack_metrics, rule_metrics
+from .metrics import measured_outcomes, pack_metrics, rule_metrics
 from .recommendations import (
     pack_recommendation,
     rule_recommendation,
@@ -49,7 +49,15 @@ def build_effectiveness_report(
         rows=rows,
         active_rule_count=len(pack["rules"]),
     )
-    rule_recommendations = [rule_recommendation(row) for row in rows]
+    # Resolved findings are reported in `resolved_finding_count` only
+    # (ADR-INTEL-035): `observation_count`, every recommendation and the
+    # limitations below are about the measured outcomes, exactly as they would
+    # be if no resolved finding had been stored.
+    measured = measured_outcomes(outcomes)
+    resolved_finding_count = len(outcomes) - len(measured)
+    rule_recommendations = [
+        rule_recommendation(row) for row in rows if int(row["evaluation_count"]) > 0
+    ]
     recommendation_rows = [
         *rule_recommendations,
         pack_recommendation(
@@ -59,8 +67,14 @@ def build_effectiveness_report(
         ),
     ]
     limitations: list[str] = []
-    if not outcomes:
+    if not measured:
         limitations.append("no effectiveness outcomes were available")
+    if resolved_finding_count:
+        limitations.append(
+            f"{resolved_finding_count} resolved-finding outcomes are reported as "
+            "resolved_finding_count only and are in no other count, ratio or "
+            "recommendation"
+        )
     if metrics["coverage_ratio"] != 1.0:
         limitations.append("not all active rules have effectiveness observations")
     identity = {
@@ -81,7 +95,7 @@ def build_effectiveness_report(
         "outcome_snapshot_hash": outcome_snapshot_hash,
         "pack_id": pack["pack_id"],
         "pack_version": pack["version"],
-        "observation_count": len(outcomes),
+        "observation_count": len(measured),
         "rule_metrics": rows,
         "pack_metrics": metrics,
         "recommendations": recommendation_rows,
@@ -106,7 +120,7 @@ def build_effectiveness_report(
             "pack_version": pack["version"],
             "outcome_snapshot_hash": outcome_snapshot_hash,
             "report_sha256": sha256_bytes(canonical_json(report)),
-            "observation_count": len(outcomes),
+            "observation_count": len(measured),
         }
         (temporary / "manifest.json").write_bytes(
             canonical_json(manifest_document) + b"\n"
@@ -130,5 +144,5 @@ def build_effectiveness_report(
         "manifest_path": (destination / "manifest.json").as_posix(),
         "pack_id": pack["pack_id"],
         "pack_version": pack["version"],
-        "observation_count": len(outcomes),
+        "observation_count": len(measured),
     }

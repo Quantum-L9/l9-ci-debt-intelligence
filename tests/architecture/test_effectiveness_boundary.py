@@ -42,6 +42,37 @@ class EffectivenessBoundaryTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIn(value, contract)
 
+    def test_scorer_and_publication_do_not_read_outcomes(self) -> None:
+        """Nothing that scores or publishes a rule can see an outcome class.
+
+        The candidate scorer, the analytics it reads and the publication gates
+        take their evidence from a corpus snapshot. They import nothing from
+        the effectiveness package and name neither the OutcomeStore nor the
+        resolved-finding class, so storing or counting a resolved finding
+        cannot change a score or a gate (ADR-INTEL-035).
+        """
+        package = ROOT / "src/l9_debt_intelligence"
+        prohibited = (
+            "effectiveness import",
+            "import effectiveness",
+            ".effectiveness.",
+            "outcomestore",
+            "outcome_class",
+            "finding_resolved",
+            "resolved_finding",
+        )
+        violations: list[str] = []
+        scanned = 0
+        for name in ("analytics", "compilation", "publication", "snapshots"):
+            for path in (package / name).rglob("*.py"):
+                scanned += 1
+                text = path.read_text(encoding="utf-8").lower()
+                for token in prohibited:
+                    if token in text:
+                        violations.append(f"{path.relative_to(ROOT)}:{token}")
+        self.assertGreater(scanned, 0)
+        self.assertEqual([], violations)
+
 
 if __name__ == "__main__":
     unittest.main()

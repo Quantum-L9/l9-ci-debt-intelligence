@@ -30,7 +30,11 @@ An event becomes an Outcome only when all of the following hold:
   accepted risk, duplicate, obsolete, unknown) is neither verdict and is
   refused. A quick-fix outcome the producer reports as a reverted edit becomes
   `quick_fix_reverted`; no other quick-fix outcome names an outcome class, so
-  a resolved finding is not counted as an acceptance.
+  a resolved finding is not counted as an acceptance. A `rule_outcome` the
+  producer reports as `finding_resolved` becomes `finding_resolved`, the one
+  class for a corrected warning: it is stored and counted on its own, never as
+  a prevention or an acceptance (ADR-INTEL-035). No other rule outcome names
+  an outcome class.
 
 Everything else is `not_eligible` with a reason and no identity is invented
 for it. The Outcome carries scalar fields only, never the payload, and no
@@ -73,6 +77,7 @@ from l9_debt_intelligence.ingestion.storage import FilesystemCorpusStore
 from l9_debt_intelligence.snapshots.hashing import namespaced_document_hash
 
 from .errors import EffectivenessError, OutcomeValidationError
+from .models import RESOLVED_FINDING_OUTCOME
 from .storage import OutcomeStore
 from .validation import OutcomeValidator
 
@@ -105,6 +110,14 @@ _ACCEPTED_DISPOSITIONS = frozenset({"valid_finding"})
 #: (resolved, persisted, new findings introduced, unknown) have no class in
 #: `l9.effectiveness-outcome/v1`.
 _QUICK_FIX_OUTCOMES = {"edit_reverted": "quick_fix_reverted"}
+
+#: Rule outcomes that name an outcome class. "finding_resolved" is the value
+#: the LSP producer sends when a finding it published is gone from the next
+#: complete analysis. It becomes the one resolved-finding class, which no
+#: prevention, acceptance or other metric reads (ADR-INTEL-035). The producer's
+#: other declared values (present, persisted, dismissed, dispositioned) have no
+#: class.
+_RULE_OUTCOMES = {"finding_resolved": RESOLVED_FINDING_OUTCOME}
 
 #: An identifier that is safe to carry as-is: opaque, no path or whitespace.
 _OPAQUE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
@@ -240,6 +253,11 @@ def _outcome_class(payload: Mapping[str, Any]) -> str:
         if outcome in _QUICK_FIX_OUTCOMES:
             return _QUICK_FIX_OUTCOMES[str(outcome)]
         raise _NotEligible("quick_fix_outcome_without_an_outcome_class")
+    if event_type == "rule_outcome":
+        outcome = payload.get("outcome")
+        if outcome in _RULE_OUTCOMES:
+            return _RULE_OUTCOMES[str(outcome)]
+        raise _NotEligible("rule_outcome_without_an_outcome_class")
     if event_type == "diagnostic_dismissed":
         raise _NotEligible("dismissal_not_attributable")
     if event_type == "latency_bucket":
