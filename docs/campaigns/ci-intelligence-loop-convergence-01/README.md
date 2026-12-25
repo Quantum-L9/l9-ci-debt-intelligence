@@ -373,13 +373,13 @@ the obligations table above where the two differ.
 |---|---|---|---|
 | 1 | CI failure detection | Works | `l9-ci-core` nightly scan and nightly full suite, 28 repositories each |
 | 2 | Revision-bound finding receipt | Works | Bundles of nightly run 51549241322. `l9-core-analysis-run.json` (C6) still has no reader |
-| 3 | Nightly corpus ingestion | Works again; unattended run on the rebuilt host pending | Install and restore are now in `l9-deploy` (#206, ADR 0025). Run 51618458317 restored 842 files, 420 records, `verify-store` valid |
+| 3 | Nightly corpus ingestion | Works, unattended on the rebuilt host since 2026-12-25 | Install and restore are now in `l9-deploy` (#206, ADR 0025). Run 51618458317 restored 842 files, 420 records, `verify-store` valid |
 | 4 | Normalization and deduplication | Works | Same run: 15 bundles accepted, 14 duplicates, 420 to 435 records, 840 earlier files unchanged |
 | 5 | Repair and outcome attribution | Failures: yes. Repairs: no | No live repair loop. See Limitations |
 | 6 | Learning and candidates | Works for one rule | `L9-PYTHON-BROAD-EXCEPT` 4.25, eligible. No producer supplies effort |
 | 7 | Independent qualification | Fails closed | #208: every publication gate is decided from evidence. A missing or failing one refuses to sign |
 | 8 | Signed pack publication | Works, and says what it did | #214: a run reports whether it published, whose night the snapshot is, and how that night's ingest ended. A stale snapshot ends red |
-| 9 | Consumer binding | Works through Core's engine | No pin was edited by hand. Resolver 0.10.0, SDK 2.6.0 and LSP 1.4.0 released 2026-12-24 |
+| 9 | Consumer binding | Works through Core's engine | Resolver 0.10.0, SDK 2.6.0 and LSP 1.4.0 were released on 2026-12-24 and pinned in every declared consumer by 03:31 EST the next day. No pin was edited by hand. Core had to admit SDK 2.6.0 first (`l9-ci-core` #788) |
 | 10 | Prevention in Claude Code | Works, as a warning | Cursor-Governance #2340: a failed pack install is retried instead of being cached for six hours. Witness below |
 | 11 | Resolver and PR Repair | Resolver sends and re-sends feedback. PR Repair is not connected | Resolver #131, #132. Neither consumes a defense pack, and no governing document says it should |
 | 12 | Effectiveness feedback | Not computed from production | See Limitations |
@@ -401,6 +401,22 @@ deleted. This is one deliberate edit, not ordinary work.
   delivered by re-running the two Core runs: 51551710520 (6 of 6) and
   51572373850 (2 of 2). That also shows the senders hold the ingress token.
 - One LSP event from a hosted Claude Code session was accepted (HTTP 201).
+
+### Unattended night, 2026-12-25
+
+Every run below was started by its schedule or by the run before it.
+
+| Step | Run | Result |
+|---|---|---|
+| Nightly scan | `l9-ci-core` 51758113762 | Bundles from 28 repositories. Ends red because three have findings over their ratchet |
+| Nightly full suite | `l9-ci-core` 51768979678 | Ends red: 6 repositories failed |
+| Feedback | `l9-ci-core` 51759930850 and 51776712727 | 3 of 3 and 6 of 6 events delivered |
+| Corpus ingest | `l9-deploy` 51776758086 | 21 bundles accepted, 7 duplicates; 456 to 477 records; 912 earlier files unchanged; 1 minute |
+| Publication | 51787034176 | `nothing_new_qualified`, `snapshot_night: tonight`, `ingest_tonight: kept_snapshot`; under a minute |
+
+A manual rehearsal of the publication before that night's ingest (51728705324)
+ended red, as it should: it had only the earlier snapshot. Signing under the
+evidence-based gates has not run live, because no new rule has qualified.
 
 ### Obligations closed or replaced
 
@@ -433,7 +449,3 @@ Open:
 - One rule, on the `experimental` channel. `stable` is empty.
 - The pack changes attribution, not detection: the SDK baseline already has the
   rule.
-- `Binding schedule` in `l9-repo-template` ended red in its report job on
-  2026-12-24, over Core pins in `l9-feedback-gateway` and `l9-command-center`
-  that nothing covered. Convergence itself worked. The nightly-remediation
-  session owns it; `l9-ci-core` #778 is its fix, not yet seen in a scheduled run.
