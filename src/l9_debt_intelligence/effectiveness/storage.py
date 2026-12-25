@@ -15,7 +15,7 @@ from l9_debt_intelligence.snapshots.hashing import (
     sha256_bytes,
 )
 
-from .errors import EffectivenessVerificationError
+from .errors import EffectivenessVerificationError, OutcomeIdentityCollision
 from .models import Outcome
 
 
@@ -80,7 +80,7 @@ def _publish_once(destination: Path, encoded: bytes) -> bool:
                     os.replace(temporary, destination)
                     _fsync_directory(destination.parent)
                     return True
-            raise RuntimeError(
+            raise OutcomeIdentityCollision(
                 f"outcome identity collision: {destination.stem}"
             ) from None
         _fsync_directory(destination.parent)

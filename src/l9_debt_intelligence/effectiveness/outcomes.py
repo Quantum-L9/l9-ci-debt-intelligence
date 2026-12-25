@@ -44,19 +44,24 @@ idempotent: Outcome identity is content-derived and the store writes each
 record once, so re-driving the same events after a crash yields one durable
 record per outcome. There is no queue and no outbound telemetry; the only
 effect is the local OutcomeStore write.
+
+The same materializer runs from two places. `materialize-outcomes` is given
+documents someone kept. `CommittedEventSink` is given to the ingress, which
+holds each delivered document for the length of one request (ADR-INTEL-036).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from l9_debt_intelligence.contracts.errors import ContractError
 from l9_debt_intelligence.ingestion.corrections import derived_superseded_by
+from l9_debt_intelligence.ingestion.http_ingress import OutcomeSinkUnavailable
 from l9_debt_intelligence.ingestion.identity import record_id
 from l9_debt_intelligence.ingestion.lsp_telemetry import (
     PRODUCER_CONTRACT as LSP_PRODUCER_CONTRACT,
@@ -76,7 +81,11 @@ from l9_debt_intelligence.ingestion.redaction import assess_redaction
 from l9_debt_intelligence.ingestion.storage import FilesystemCorpusStore
 from l9_debt_intelligence.snapshots.hashing import namespaced_document_hash
 
-from .errors import EffectivenessError, OutcomeValidationError
+from .errors import (
+    EffectivenessError,
+    OutcomeIdentityCollision,
+    OutcomeValidationError,
+)
 from .models import RESOLVED_FINDING_OUTCOME
 from .storage import OutcomeStore
 from .validation import OutcomeValidator
@@ -425,7 +434,14 @@ class OutcomeMaterializer:
             return Disposition(
                 event_id=event_id, status="not_eligible", reason=refusal.reason
             )
-        result = self._store.ingest(outcome)
+        try:
+            result = self._store.ingest(outcome)
+        except OutcomeIdentityCollision:
+            return Disposition(
+                event_id=event_id,
+                status="not_eligible",
+                reason="outcome_identity_collision",
+            )
         return Disposition(
             event_id=outcome.event_id,
             status=str(result["status"]),
@@ -452,6 +468,54 @@ class OutcomeMaterializer:
             "not_eligible_reasons": dict(sorted(reasons.items())),
             "dispositions": [item.as_dict() for item in dispositions],
         }
+
+
+class CommittedEventSink:
+    """Materialize events the ingress just committed, against published packs.
+
+    `catalog_root` holds one directory per published pack, each with the
+    `defense-pack.json` from its signed release. The catalog is read again for
+    every batch, so a pack added to the host counts from the next batch on. An
+    unreadable or invalid catalog, or a store that cannot be written, raises
+    `OutcomeSinkUnavailable`: refusing the events instead would lose them.
+
+    The result carries counts and reasons only, never an event or its id.
+    """
+
+    def __init__(
+        self,
+        *,
+        corpus_root: Path,
+        store_root: Path,
+        catalog_root: Path,
+        validator: OutcomeValidator,
+    ) -> None:
+        self._corpus = FilesystemCorpusStore(corpus_root)
+        self._store = OutcomeStore(store_root)
+        self._catalog_root = catalog_root
+        self._validator = validator
+
+    def catalog(self) -> PackCatalog:
+        return PackCatalog.from_paths(
+            sorted(item for item in self._catalog_root.iterdir() if item.is_dir())
+        )
+
+    def __call__(self, documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        try:
+            catalog = self.catalog()
+        except (OSError, ValueError) as error:
+            raise OutcomeSinkUnavailable("pack catalog") from error
+        try:
+            result = OutcomeMaterializer(
+                corpus=self._corpus,
+                catalog=catalog,
+                store=self._store,
+                validator=self._validator,
+            ).materialize(documents)
+        except OSError as error:
+            raise OutcomeSinkUnavailable("outcome store") from error
+        del result["dispositions"]
+        return result
 
 
 def read_documents(path: Path) -> list[dict[str, Any]]:

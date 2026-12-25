@@ -4,8 +4,9 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from .analytics.builder import build_analytics
 from .analytics.verify import verify_analytics
@@ -16,6 +17,7 @@ from .contracts.validator import EventValidator
 from .effectiveness.builder import build_effectiveness_report
 from .effectiveness.drift import compare_reports
 from .effectiveness.outcomes import (
+    CommittedEventSink,
     OutcomeMaterializer,
     PackCatalog,
     read_documents,
@@ -27,6 +29,7 @@ from .ingestion.http_ingress import (
     DEFAULT_MAX_BODY_BYTES,
     DEFAULT_PATH,
     FeedbackIngress,
+    OutcomeSink,
     build_server,
 )
 from .ingestion.identity import PSEUDONYM_JOIN_PROBE, pseudonym_keys_align
@@ -226,6 +229,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--storage-root",
         type=Path,
         required=True,
+    )
+    ingress.add_argument(
+        "--outcomes-root",
+        type=Path,
+        help=(
+            "Materialize each committed LSP event into this OutcomeStore while "
+            "its document is in hand. Needs --pack-catalog."
+        ),
+    )
+    ingress.add_argument(
+        "--pack-catalog",
+        type=Path,
+        help=(
+            "A directory with one directory per published pack, each holding "
+            "that pack's defense-pack.json. Needs --outcomes-root."
+        ),
     )
     verify = commands.add_parser(
         "verify-store",
@@ -552,6 +571,34 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _outcome_sink(arguments: argparse.Namespace) -> OutcomeSink | None:
+    """The ingress's materializer, when both of its roots are configured."""
+    if arguments.outcomes_root is None and arguments.pack_catalog is None:
+        return None
+    if arguments.outcomes_root is None or arguments.pack_catalog is None:
+        raise ValueError("--outcomes-root and --pack-catalog are given together")
+    sink = CommittedEventSink(
+        corpus_root=arguments.storage_root,
+        store_root=arguments.outcomes_root,
+        catalog_root=arguments.pack_catalog,
+        validator=OutcomeValidator(
+            repository_root() / "schemas/intelligence/effectiveness-outcome.schema.json"
+        ),
+    )
+
+    def report(documents: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        result = sink(documents)
+        # One journal line per batch: counts and refusal reasons, never an event.
+        print(
+            json.dumps(result, sort_keys=True, separators=(",", ":")),
+            file=sys.stderr,
+            flush=True,
+        )
+        return result
+
+    return report
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
@@ -629,6 +676,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "L9_INTELLIGENCE_INGRESS_TOKEN must be set to serve the "
                     "feedback ingress"
                 )
+            outcome_sink = _outcome_sink(arguments)
             server = build_server(
                 ingress=FeedbackIngress(
                     service=IngestionService(
@@ -642,6 +690,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     bearer_token=token,
                     path=arguments.path,
                     max_body_bytes=arguments.max_body_bytes,
+                    outcome_sink=outcome_sink,
                 ),
                 host=arguments.host,
                 port=arguments.port,
