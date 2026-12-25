@@ -14,10 +14,10 @@ import json
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from l9_debt_intelligence.cli import _outcome_sink, build_parser, main
 from l9_debt_intelligence.effectiveness.builder import build_effectiveness_report
@@ -252,7 +252,9 @@ class OutcomesAtIngressTests(unittest.TestCase):
         self.assertEqual(["diagnostic_shown"], self.stored_classes())
 
     def test_a_store_that_cannot_be_written_answers_503(self) -> None:
-        with mock.patch.object(OutcomeStore, "ingest", side_effect=OSError("full")):
+        with unittest.mock.patch.object(
+            OutcomeStore, "ingest", side_effect=OSError("full")
+        ):
             for batch in (True, False):
                 with self.subTest(batch=batch):
                     response = self.post([self.event(1)], batch=batch)
@@ -303,7 +305,9 @@ class OutcomesAtIngressTests(unittest.TestCase):
         ):
             with (
                 self.subTest(flag=flag),
-                mock.patch.dict("os.environ", {"L9_INTELLIGENCE_INGRESS_TOKEN": TOKEN}),
+                unittest.mock.patch.dict(
+                    "os.environ", {"L9_INTELLIGENCE_INGRESS_TOKEN": TOKEN}
+                ),
                 redirect_stderr(io.StringIO()) as stderr,
             ):
                 code = main(

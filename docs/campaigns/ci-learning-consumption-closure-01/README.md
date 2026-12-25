@@ -12,7 +12,7 @@ open pull request.** Nothing in this record is a claim that defects were prevent
 
 | What was cut | Why | Fix |
 |---|---|---|
-| No outcome was ever counted in production | The corpus keeps hashes of editor events and the editor deletes its copy, so the counting command had nothing to read | The ingress counts the outcome while it holds the event (ADR-INTEL-036), and the C1 ingest supplies the published packs (`l9-deploy` #233, its ADR 0031) |
+| No outcome was ever counted in production | The corpus keeps hashes of editor events and the editor deletes its copy, so the counting command had nothing to read | The ingress counts the outcome while it holds the event (#221, ADR-INTEL-036), and the C1 ingest supplies the published packs (`l9-deploy` #233, its ADR 0031) |
 | An ordinary hosted session had no pack | The publisher's *public* key was read from the vault, whose login is locked on and off | The key is committed (`Cursor-Governance` #2372) |
 | An agent that writes files through the shell saw no finding | The edit-time check ran only after the Edit and Write tools | The same check runs on the files a shell command wrote (`Cursor-Governance` #2372) |
 | The operator's page always said "not measured" | It read a folder nothing writes to | It reads the real releases, nightly runs and effectiveness reports (`l9-command-center` #15) |
@@ -131,7 +131,7 @@ measured reduction.
 
 ## What only the operator can do
 
-1. **Merge**, in this order: this repository's pull request, `l9-deploy` #233, `Cursor-Governance` #2372,
+1. **Merge**, in this order: #221 here, `l9-deploy` #233, `Cursor-Governance` #2372,
    `l9-command-center` #15.
 2. **Connect C1**: two runs of `corpus-ingest.yml` in `l9-deploy`, each with `dry_run=false`, the new `main`
    commit of this repository as `revision`, and a completed `nightly-run`. The second also sets
