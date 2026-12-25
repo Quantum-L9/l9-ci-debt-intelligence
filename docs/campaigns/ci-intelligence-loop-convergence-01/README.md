@@ -360,6 +360,11 @@ Still missing, and not built:
 Until both exist, the nightly ingest materializes no outcome of any class,
 this one included.
 
+2026-12-25: neither is needed once C1 is connected. ADR-INTEL-036 stores the outcome while
+the ingress still holds the delivered event, and `l9-deploy` ADR 0031 fetches
+and verifies the published packs on the host. Event retention is still missing
+and was not built. See `../ci-learning-consumption-closure-01/README.md`.
+
 ## 2026-12-24: last-mile activation
 
 Follow-up run, one coding agent, no CTO. It found the loop broken again, because
