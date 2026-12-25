@@ -9,5 +9,5 @@
 # install-consumer-ci/requirements-consumer-ci.txt at 39b03bac: mypy==2.3.0).
 # Repo.mk repo-check installs this file and runs `python -m mypy`, blocking.
 mypy==2.3.0
-types-jsonschema>=4.23
+types-jsonschema>=4.26.0.20261006
 types-PyYAML>=6.0.12.20261206
