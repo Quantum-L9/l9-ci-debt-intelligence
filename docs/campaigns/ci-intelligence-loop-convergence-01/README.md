@@ -359,3 +359,93 @@ Still missing, and not built:
 
 Until both exist, the nightly ingest materializes no outcome of any class,
 this one included.
+
+## 2026-12-24: last-mile activation
+
+Follow-up run, one coding agent, no CTO. It found the loop broken again, because
+C1 had been rebuilt from scratch and the Intelligence install, its ingress and
+the corpus had been made by hand and existed nowhere else. This section replaces
+the obligations table above where the two differ.
+
+### Lifecycle closure matrix
+
+| # | Connection | State | Evidence |
+|---|---|---|---|
+| 1 | CI failure detection | Works | `l9-ci-core` nightly scan and nightly full suite, 28 repositories each |
+| 2 | Revision-bound finding receipt | Works | Bundles of nightly run 51549241322. `l9-core-analysis-run.json` (C6) still has no reader |
+| 3 | Nightly corpus ingestion | Works, unattended on the rebuilt host since 2026-12-25 | Install and restore are now in `l9-deploy` (#206, ADR 0025). Run 51618458317 restored 842 files, 420 records, `verify-store` valid |
+| 4 | Normalization and deduplication | Works | Same run: 15 bundles accepted, 14 duplicates, 420 to 435 records, 840 earlier files unchanged |
+| 5 | Repair and outcome attribution | Failures: yes. Repairs: no | No live repair loop. See Limitations |
+| 6 | Learning and candidates | Works for one rule | `L9-PYTHON-BROAD-EXCEPT` 4.25, eligible. No producer supplies effort |
+| 7 | Independent qualification | Fails closed | #208: every publication gate is decided from evidence. A missing or failing one refuses to sign |
+| 8 | Signed pack publication | Works, and says what it did | #214: a run reports whether it published, whose night the snapshot is, and how that night's ingest ended. A stale snapshot ends red |
+| 9 | Consumer binding | Works through Core's engine | Resolver 0.10.0, SDK 2.6.0 and LSP 1.4.0 were released on 2026-12-24 and pinned in every declared consumer by 03:31 EST the next day. No pin was edited by hand. Core had to admit SDK 2.6.0 first (`l9-ci-core` #788) |
+| 10 | Prevention in Claude Code | Works, as a warning | Cursor-Governance #2340: a failed pack install is retried instead of being cached for six hours. Witness below |
+| 11 | Resolver and PR Repair | Resolver sends and re-sends feedback. PR Repair is not connected | Resolver #131, #132. Neither consumes a defense pack, and no governing document says it should |
+| 12 | Effectiveness feedback | Not computed from production | See Limitations |
+
+### Witness: a known defect in an agent session
+
+On 2026-12-24, in a hosted Claude Code session with `defense-v0.1.0-exp.1`
+active, writing a function with `except Exception:` returned
+`L9-PYTHON-BROAD-EXCEPT` on its `try` statement right after the write. Narrowing
+it to `except OSError:` returned nothing. The file was a scratch file and was
+deleted. This is one deliberate edit, not ordinary work.
+
+### Feedback delivery on the rebuilt host
+
+- `l9-deploy` run 51668645123 published the ingress behind the Caddy that the
+  Memory 3.4.12 deploy brought to C1. A request without a token gets 401. The
+  repeated ingest of the same night added nothing: 29 duplicates, 435 records.
+- The 8 events that nightly feedback had failed to deliver on 2026-12-24 were
+  delivered by re-running the two Core runs: 51551710520 (6 of 6) and
+  51572373850 (2 of 2). That also shows the senders hold the ingress token.
+- One LSP event from a hosted Claude Code session was accepted (HTTP 201).
+
+### Unattended night, 2026-12-25
+
+Every run below was started by its schedule or by the run before it.
+
+| Step | Run | Result |
+|---|---|---|
+| Nightly scan | `l9-ci-core` 51758113762 | Bundles from 28 repositories. Ends red because three have findings over their ratchet |
+| Nightly full suite | `l9-ci-core` 51768979678 | Ends red: 6 repositories failed |
+| Feedback | `l9-ci-core` 51759930850 and 51776712727 | 3 of 3 and 6 of 6 events delivered |
+| Corpus ingest | `l9-deploy` 51776758086 | 21 bundles accepted, 7 duplicates; 456 to 477 records; 912 earlier files unchanged; 1 minute |
+| Publication | 51787034176 | `nothing_new_qualified`, `snapshot_night: tonight`, `ingest_tonight: kept_snapshot`; under a minute |
+
+A manual rehearsal of the publication before that night's ingest (51728705324)
+ended red, as it should: it had only the earlier snapshot. Signing under the
+evidence-based gates has not run live, because no new rule has qualified.
+
+### Obligations closed or replaced
+
+- O9 is overtaken: C1 runs `1059326`.
+- O6 is not the only thing missing for a live round trip. There is also no
+  deployed Resolver caller, no PR Repair receiver, no step that applies a
+  proposal and reports its outcome, and nothing that generates a repair.
+- Feedback that could not be delivered used to be lost: the outbox was a hidden
+  folder, which the artifact upload leaves out, and the drain skipped exhausted
+  records. Both are fixed from Resolver 0.10.0 on.
+
+### Limitations
+
+Decided by the founder on 2026-12-24:
+
+- **No live Resolver to PR Repair loop.** "don't build it. Report it as an open
+  limitation."
+- **No defense-pack step in `make pr`.** "no, not now. Keep the edit-time
+  warning. Ask again when a stable pack has several rules and a measured
+  false-positive rate." Nothing blocks a known defect before publication.
+- **Semgrep stays at 1.186.0 here**, against 1.188.0 in Core and in publication.
+  Moving it changes the frozen pack identity (ADR-INTEL-033).
+- **Claude Code only.** Cursor and a local Claude Code terminal were NOT RUN.
+
+Open:
+
+- Delivered LSP events are not retained, and the ingest host has no assembled
+  pack. So the nightly materializes no outcomes, and effectiveness is not
+  computed from production.
+- One rule, on the `experimental` channel. `stable` is empty.
+- The pack changes attribution, not detection: the SDK baseline already has the
+  rule.
