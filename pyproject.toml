@@ -48,6 +48,14 @@ warn_redundant_casts = true
 module = ["pyarrow.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# types-jsonschema reaches rpds through referencing. rpds-py 2026.12.2 writes its
+# stub in Python 3.12 syntax, which mypy refuses to parse for python_version 3.11.
+# This package never imports rpds, so its stub is not followed.
+module = "rpds"
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
 [project.scripts]
 l9-intelligence = "l9_debt_intelligence.cli:main"
 
