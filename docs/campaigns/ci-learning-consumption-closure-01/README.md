@@ -1,14 +1,15 @@
 # L9-CI-LEARNING-CONSUMPTION-CLOSURE-01
 
-Campaign record, 2026-12-25. Parent: L9-OPERATIONAL-VALUE-REALIZATION-01. One cross-repository coding
+Campaign record, 2026-12-25, updated 2026-12-26. Parent: L9-OPERATIONAL-VALUE-REALIZATION-01. One cross-repository coding
 agent. It continues
 [CI-INTELLIGENCE-LOOP-CONVERGENCE-01](../ci-intelligence-loop-convergence-01/README.md) and does not
 replace it. No service, store, schedule, registry or repository was added.
 
 ## Result
 
-**The producer half runs unattended. The consumer half was cut in four places, and each now has a fix in an
-open pull request.** Nothing in this record is a claim that defects were prevented.
+**The producer half runs unattended. The consumer half was cut in four places; all four fixes are merged, and C1
+counts outcomes since 2026-12-26.** The first counted night showed that the count itself was wrong at its source:
+see [First counted night](#first-counted-night). Nothing in this record is a claim that defects were prevented.
 
 | What was cut | Why | Fix |
 |---|---|---|
@@ -32,15 +33,16 @@ open pull request.** Nothing in this record is a claim that defects were prevent
 | C1 rebuild recovery | OPERATIONAL | The scheduled run of 12-24, 51573997865, failed because C1 had been rebuilt; install and restore the same day, 51618166925 and 51618458317; the next scheduled run passed | `l9-deploy` ADR 0025 |
 | Reuse and deduplication | OPERATIONAL | 51776758086: 21 bundles accepted, 7 duplicates, 456 to 477 records, store valid | this repository |
 | Signed pack publication | OPERATIONAL | `defense-v0.1.0-exp.1`, one rule, experimental channel. It is the only pack published | this repository |
-| Outcome counting in production | IMPLEMENTED BUT DISCONNECTED | Rehearsal below. Needs two merges and two dispatches | this repository, `l9-deploy` |
+| Outcome counting in production | OPERATIONAL | Connected by runs 51871682680 and 51871898514; first scheduled night 51940179328 | this repository, `l9-deploy` |
+| What the language server reports as shown and resolved | DEFECTIVE, fix open | `l9-ci-debt-lsp` #152, `Cursor-Governance` #2382. See First counted night | `l9-ci-debt-lsp` |
 | Retention of delivered events | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 | Pack provisioning in hosted sessions | CONNECTED BUT UNQUALIFIED | Works when the vault login works. See Consumption | `Cursor-Governance` |
-| Check on shell-written files | IMPLEMENTED BUT DISCONNECTED | `Cursor-Governance` #2372 | `Cursor-Governance` |
+| Check on shell-written files | OPERATIONAL since 2026-12-26 | `Cursor-Governance` #2372 | `Cursor-Governance` |
 | Vault login of the hosted environment | OPERATIONAL since 2026-12-26 | The operator replaced the secret; the ingress token binds. See Consumption | Founder |
 | Verified repair learning | OPERATIONAL, thin | One passed and one unknown repair that name a rule | this repository |
 | Live Resolver-to-PR-Repair loop | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 | Second learned rule | COMPLETE, correct no-publication | See Rule growth | `l9-ci-sdk` for new rules |
-| Command Center tile | IMPLEMENTED BUT DISCONNECTED | `l9-command-center` #15. It ships with that repository's next release, held as #14 | `l9-command-center` |
+| Command Center tile | OPERATIONAL | `l9-command-center` #15, live since release 0.3.4 (deploy 51895241114). Its daily view reads the pack, the nightly run and the report | `l9-command-center` |
 | Host and service telemetry | IN FLIGHT, EXISTING OWNER | L9-TELEMETRY-CONSUMPTION-01. Not touched here | that campaign |
 | Cursor and local terminal consumption | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 
@@ -61,8 +63,7 @@ One signed release, followed from CI failure to agent:
 locked", once "Invalid credentials", then worked at 23:20:05Z, and was locked again by 23:21Z. So the stored
 credential is valid at least some of the time, and something keeps failing against the same identity. Which
 client does that is not known from here. The operator then replaced the secret, and at 2026-12-26T00:22Z the
-ingress token bound in this session. No event has been sent from it since: nothing has been shown to send. With
-the key committed, a locked login no longer costs a session its
+ingress token bound in this session. Delivery from it answered 201 at 13:06Z. With the key committed, a locked login no longer costs a session its
 pack. It still stops event delivery, because the ingress token is a real secret; undelivered events stay in
 the session's spool and are lost when the machine is reclaimed.
 
@@ -79,14 +80,32 @@ Kept apart (ADR-INTEL-035):
 
 | Class | Production count | Note |
 |---|---|---|
-| shown | Not counted yet | 11 events were delivered before counting existed. They cannot be recovered |
-| resolved | Not counted yet | Its own class. Never prevented, never accepted |
-| accepted, false positive, quick fix applied, reverted | Not counted yet | Each needs an explicit act. The false-positive ratio stays null until somebody gives a verdict |
+| shown | 163 | Overstated: see First counted night. The 11 events before counting existed cannot be recovered |
+| resolved | 0 | Hosted sessions could not report one. Its own class. Never prevented, never accepted |
+| accepted, false positive, quick fix applied, reverted | 0 | Each needs an explicit act. The false-positive ratio stays null until somebody gives a verdict |
 | not evaluated, unknown | Reported as such | Never as zero |
 
 **Rehearsal, not production.** The real script and command line, the real published release, and stand-ins only
 for `sudo`, `systemctl` and Ansible: one batch gave 2 outcomes (1 shown, 1 resolved) and 1 refusal
 (`not_eligible`). After a restart the same batch gave only duplicates, and the report was byte-identical.
+
+## First counted night
+
+Scheduled run 51940179328, 2026-12-26T11:19Z: 653 to 668 records, store valid, and for `defense-v0.1.0-exp.1`
+**163 shown, 0 resolved**. The report's recommendation is `retain`. **Do not read that as 163 warnings an agent
+saw, or as evidence that the pack works.** The server that sends the events was wrong in two ways:
+
+- It counted every finding in a file again at every check. It also counted old findings that a hosted agent is
+  never shown, because the agent sees only findings on the lines it changed.
+- It could not report a correction from a hosted session. Each check starts a new server, which remembers no
+  earlier one.
+
+Reproduced on the released 1.4.0 with the published pack, one warning added and then fixed over five checks:
+12 shown, 0 resolved. With `l9-ci-debt-lsp` #152 and `Cursor-Governance` #2382: 1 shown, 1 resolved. The 163 stay
+as stored; each event names its `lsp_version`, and the corpus keeps only its hash, so they cannot be corrected.
+
+One test event reached the corpus by mistake while this was diagnosed (2026-12-26T13:06Z, a `diagnostic_dismissed`
+that names no pack). It cannot become an outcome.
 
 ## Rule growth
 
@@ -122,22 +141,19 @@ measured reduction.
 | G1 Producer continuity | PASS | Scheduled runs above, and the recovery of 12-24 |
 | G2 Reuse and deduplication | PASS | 7 duplicates refused on 12-25. No second store |
 | G3 Event retention | DEFERRED | Founder decision. No store was built |
-| G4 Effectiveness counting, replay, readback | BLOCKED | Proven in rehearsal. Production needs the merges and two dispatches |
-| G5 Natural consumption | BLOCKED | Ordinary installation is witnessed. An ordinary finding acted on is not |
-| G6 Decision influence | BLOCKED | Needs G4. No agent decision can be attributed to the pack today |
+| G4 Effectiveness counting, replay, readback | CONNECTED, not a PASS | Production counts, stores and reads back every night. What it is sent is overstated until the two fixes run |
+| G5 Natural consumption | BLOCKED | Ordinary installation and exposure are witnessed. A correction could not be reported from a hosted session |
+| G6 Decision influence | BLOCKED | Needs a reported correction. No agent decision can be attributed to the pack today |
 | G7 Verified repair learning | PASS, thin | One verified repair names the rule, and it is in the score |
 | G8 Evidence-driven rule growth | PASS | Ranked. Correct no-publication |
-| G9 Operator visibility | BLOCKED | Built and checked against live data. Needs the merge and a release |
-| G10 Sustained operation | BLOCKED | Producer: two of three scheduled ingests passed and the failure was recovered. Consumer: no cycle yet |
+| G9 Operator visibility | PASS | Live in Command Center 0.3.4, read back on 2026-12-26 |
+| G10 Sustained operation | BLOCKED | Producer: two of three scheduled ingests passed and the failure was recovered. Consumer: one night |
 | G11 Value | BLOCKED | Measured. No effect can be shown |
 
 ## What only the operator can do
 
-1. **Merge**, in this order: #221 here, `l9-deploy` #233, `Cursor-Governance` #2372,
-   `l9-command-center` #15.
-2. **Connect C1**: two runs of `corpus-ingest.yml` in `l9-deploy`, each with `dry_run=false`, the new `main`
-   commit of this repository as `revision`, and a completed `nightly-run`. The second also sets
-   `install=true`. After that every night reports by itself.
+1. **Merge** `l9-ci-debt-lsp` #152 (it releases 1.5.0) and `Cursor-Governance` #2382, in either order. Core's
+   binding engine then moves the pinned version.
 
-After the two runs, G4 is decided by the first nightly `corpus-effectiveness` artifact with an outcome in it, and
-G5 and G6 by whether ordinary sessions produce `resolved` outcomes.
+After that, G5 and G6 are decided by whether ordinary sessions produce `resolved` outcomes under 1.5.0, and G4 by a
+night whose events come from it.
