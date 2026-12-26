@@ -36,7 +36,7 @@ open pull request.** Nothing in this record is a claim that defects were prevent
 | Retention of delivered events | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 | Pack provisioning in hosted sessions | CONNECTED BUT UNQUALIFIED | Works when the vault login works. See Consumption | `Cursor-Governance` |
 | Check on shell-written files | IMPLEMENTED BUT DISCONNECTED | `Cursor-Governance` #2372 | `Cursor-Governance` |
-| Vault login of the hosted environment | DEFECTIVE | Locked on and off. See Consumption | Founder |
+| Vault login of the hosted environment | OPERATIONAL since 2026-12-26 | The operator replaced the secret; the ingress token binds. See Consumption | Founder |
 | Verified repair learning | OPERATIONAL, thin | One passed and one unknown repair that name a rule | this repository |
 | Live Resolver-to-PR-Repair loop | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 | Second learned rule | COMPLETE, correct no-publication | See Rule growth | `l9-ci-sdk` for new rules |
@@ -60,7 +60,9 @@ One signed release, followed from CI failure to agent:
 **The vault login.** The same session had no pack for its first half hour. The login answered "temporarily
 locked", once "Invalid credentials", then worked at 23:20:05Z, and was locked again by 23:21Z. So the stored
 credential is valid at least some of the time, and something keeps failing against the same identity. Which
-client does that is not known from here. With the key committed, a locked login no longer costs a session its
+client does that is not known from here. The operator then replaced the secret, and at 2026-12-26T00:22Z the
+ingress token bound in this session. No event has been sent from it since: nothing has been shown to send. With
+the key committed, a locked login no longer costs a session its
 pack. It still stops event delivery, because the ingress token is a real secret; undelivered events stay in
 the session's spool and are lost when the machine is reclaimed.
 
@@ -136,7 +138,6 @@ measured reduction.
 2. **Connect C1**: two runs of `corpus-ingest.yml` in `l9-deploy`, each with `dry_run=false`, the new `main`
    commit of this repository as `revision`, and a completed `nightly-run`. The second also sets
    `install=true`. After that every night reports by itself.
-3. **Find what locks the vault identity** of the hosted environment. Until then hosted sessions lose events.
 
 After the two runs, G4 is decided by the first nightly `corpus-effectiveness` artifact with an outcome in it, and
 G5 and G6 by whether ordinary sessions produce `resolved` outcomes.
