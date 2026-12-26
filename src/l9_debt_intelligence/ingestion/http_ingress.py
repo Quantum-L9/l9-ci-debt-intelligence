@@ -27,6 +27,15 @@ idempotency header against the document that carries it, and hands the result
 to `ResolverFeedbackAdapter` and `IngestionService`. Every admission decision
 after that point belongs to the existing ingestion path.
 
+It may also be given a materializer for LSP telemetry (ADR-INTEL-036). The
+corpus keeps a content hash of an event, never the event, and the LSP deletes
+its copy once a batch is acknowledged, so this request is the only moment the
+committed document can become an effectiveness Outcome. The ingress hands over
+exactly the documents the corpus just accepted or already held, and answers
+503 while the materializer is unavailable: the producer keeps the batch and
+sends it again, the corpus answers `duplicate`, and nothing doubles. No event
+is kept here.
+
 Deliberately built on the standard library: a web framework would be a new
 runtime dependency, and this surface is far too small to justify one. The
 authoritative dependency set is declared in `pyproject.toml`; this module adds
@@ -47,7 +56,7 @@ from __future__ import annotations
 import hmac
 import json
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
@@ -91,6 +100,15 @@ _DISPOSITION_STATUS = {
 }
 
 
+#: Turns committed LSP events into Outcomes and returns counts for the response.
+#: Injected, so this package imports nothing from the effectiveness package.
+OutcomeSink = Callable[[Sequence[Mapping[str, Any]]], dict[str, Any]]
+
+
+class OutcomeSinkUnavailable(Exception):
+    """Outcomes cannot be written now; the producer must keep its events."""
+
+
 @dataclass(frozen=True)
 class IngressResponse:
     status: int
@@ -131,6 +149,7 @@ class FeedbackIngress:
         telemetry_adapter: LspTelemetryAdapter | None = None,
         path: str = DEFAULT_PATH,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+        outcome_sink: OutcomeSink | None = None,
     ) -> None:
         if not bearer_token:
             raise ValueError("ingress bearer token is required")
@@ -140,6 +159,7 @@ class FeedbackIngress:
         self._bearer_token = bearer_token
         self._path = path
         self._max_body_bytes = max_body_bytes
+        self._outcome_sink = outcome_sink
 
     @property
     def max_body_bytes(self) -> int:
@@ -270,12 +290,24 @@ class FeedbackIngress:
             return _error(422, str(error))
         try:
             result = self._service.ingest(envelope)
+            if result.status in {"accepted", "duplicate"}:
+                self._materialize([document])
         except OSError:
             return _error(503, "ingestion storage is temporarily unavailable")
+        except OutcomeSinkUnavailable:
+            return _error(503, "outcome materialization is temporarily unavailable")
         return IngressResponse(
             status=_DISPOSITION_STATUS.get(result.status, 422),
             document=result.as_dict(),
         )
+
+    def _materialize(
+        self, committed: Sequence[Mapping[str, Any]]
+    ) -> dict[str, Any] | None:
+        """Hand committed LSP events to the materializer, when there is one."""
+        if self._outcome_sink is None or not committed:
+            return None
+        return self._outcome_sink(committed)
 
     def _handle_batch(self, body: bytes) -> IngressResponse:
         """Ingest one NDJSON batch of LSP telemetry events.
@@ -287,6 +319,9 @@ class FeedbackIngress:
         a permanent rejection: the producer dead-letters the whole batch rather
         than retrying it. Acknowledging the batch instead would hide the
         rejected lines.
+
+        The committed events become Outcomes before the batch is acknowledged,
+        and before a rejected line can dead-letter it.
         """
         try:
             text = body.decode("utf-8")
@@ -310,6 +345,7 @@ class FeedbackIngress:
         duplicate = 0
         results: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
+        committed: list[dict[str, Any]] = []
         for document in documents:
             event_id = document.get("event_id")
             if document.get("schema_version") != LSP_TELEMETRY_CONTRACT:
@@ -346,6 +382,12 @@ class FeedbackIngress:
                 )
                 continue
             results.append({"event_id": event_id, "status": result.status})
+            committed.append(document)
+
+        try:
+            outcomes = self._materialize(committed)
+        except OutcomeSinkUnavailable:
+            return _error(503, "outcome materialization is temporarily unavailable")
 
         if rejected:
             status = 422
@@ -367,6 +409,7 @@ class FeedbackIngress:
                 "duplicate": duplicate,
                 "rejected": len(rejected),
                 "results": reported,
+                **({} if outcomes is None else {"outcomes": outcomes}),
             },
         )
 

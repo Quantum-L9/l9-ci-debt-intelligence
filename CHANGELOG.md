@@ -8,6 +8,17 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Added
 
+- **The ingress turns LSP events into effectiveness outcomes.**
+  `serve-feedback-ingress` takes `--outcomes-root` and `--pack-catalog`, both or
+  neither. Each LSP event the corpus commits then goes through the existing
+  materializer while its document is in hand, because the corpus keeps only a
+  hash and the LSP deletes its copy once acknowledged (ADR-INTEL-036). If the
+  catalog or the store is unavailable the ingress answers 503 and the producer
+  keeps the batch. The response and one stderr line per batch report counts and
+  refusal reasons. No event is retained, and event retention is still missing.
+  Without the two options nothing changes. A stored outcome that holds other
+  content under the same identity now refuses that one event as
+  `outcome_identity_collision` instead of ending the command.
 - **A measurement of what a shipped rule changes in merged changes.**
   `effectiveness/prevention.py` reduces one SDK finding bundle, classified
   against the change's first parent, to an `l9.change-observation/v1`, and a set

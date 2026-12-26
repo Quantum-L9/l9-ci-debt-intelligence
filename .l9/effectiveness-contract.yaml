@@ -78,6 +78,16 @@ deduplication:
       - canonical_rule_id
       - observation_scope
   duplicate_behavior: one canonical observation
+materialization:
+  decision: ADR-INTEL-036
+  callers:
+    - materialize-outcomes
+    - serve-feedback-ingress with --outcomes-root and --pack-catalog
+  requires:
+    - a document the corpus committed
+    - a published pack that names the rule, at the event's pack version
+  event_retention: none
+  unavailable_behavior: the ingress answers 503 and the producer keeps the batch
 measurement:
   minimum_sample_sizes:
     rule_recommendation: 20

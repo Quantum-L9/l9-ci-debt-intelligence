@@ -75,6 +75,13 @@ token from `L9_INTELLIGENCE_INGRESS_TOKEN` (never a flag), and **must** run
 behind TLS termination — it terminates no TLS itself, and the resolver refuses
 any endpoint that is not `https://`.
 
+With `--outcomes-root <dir>` and `--pack-catalog <dir>`, given together, it
+also turns each committed LSP event into an effectiveness outcome while it
+holds the document (ADR-INTEL-036). The catalog has one directory per published
+pack, each with that release's `defense-pack.json`. If outcomes cannot be
+written it answers 503, so the producer keeps the batch and sends it again. No
+event is kept.
+
 `ingest-sdk-finding-bundle` takes a native `l9.finding-bundle/v1` document as
 `Quantum-L9/l9-ci-sdk` emits it, **redacts it**, and projects it onto
 `l9.corpus-event/v1` with `redaction_status: intelligence_redacted`. Unlike the
