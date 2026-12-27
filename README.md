@@ -189,6 +189,17 @@ l9-intelligence verify-effectiveness-report <report_directory>
 l9-intelligence compare-effectiveness --baseline <report> --current <report>
 ```
 
+**Incident candidate grouping (offline, opt-in; ADR-INTEL-034)**
+
+```bash
+L9_INTELLIGENCE_INCIDENT_OBSERVATION_KEY=<key, 32+ bytes> \
+    l9-intelligence group-incident-candidates <observations.json>... --output <path>
+```
+
+Groups authenticated `l9.incident-observation/v1` rows into
+`l9.incident-candidate/v1` proposals. It is not a phase: it reads no corpus,
+writes no corpus record, and creates no review.
+
 ## Repository layout
 
 ```
