@@ -1,6 +1,6 @@
 # L9-CI-LEARNING-CONSUMPTION-CLOSURE-01
 
-Campaign record, 2026-12-25, updated 2026-12-26. Parent: L9-OPERATIONAL-VALUE-REALIZATION-01. One cross-repository coding
+Campaign record, 2026-12-25, updated 2026-12-28. Parent: L9-OPERATIONAL-VALUE-REALIZATION-01. One cross-repository coding
 agent. It continues
 [CI-INTELLIGENCE-LOOP-CONVERGENCE-01](../ci-intelligence-loop-convergence-01/README.md) and does not
 replace it. No service, store, schedule, registry or repository was added.
@@ -34,7 +34,7 @@ see [First counted night](#first-counted-night). Nothing in this record is a cla
 | Reuse and deduplication | OPERATIONAL | 51776758086: 21 bundles accepted, 7 duplicates, 456 to 477 records, store valid | this repository |
 | Signed pack publication | OPERATIONAL | `defense-v0.1.0-exp.1`, one rule, experimental channel. It is the only pack published | this repository |
 | Outcome counting in production | OPERATIONAL | Connected by runs 51871682680 and 51871898514; first scheduled night 51940179328 | this repository, `l9-deploy` |
-| What the language server reports as shown and resolved | DEFECTIVE, fix open | `l9-ci-debt-lsp` #152, `Cursor-Governance` #2382. See First counted night | `l9-ci-debt-lsp` |
+| What the language server reports as shown and resolved | OPERATIONAL since 2026-12-26 | `l9-ci-debt-lsp` 1.5.0 (#152), `Cursor-Governance` #2382; pinned by #2393 at 23:15Z. See Nights since | `l9-ci-debt-lsp` |
 | Retention of delivered events | OPERATOR-DEFERRED | Decision of 2026-12-24 | Founder |
 | Pack provisioning in hosted sessions | CONNECTED BUT UNQUALIFIED | Works when the vault login works. See Consumption | `Cursor-Governance` |
 | Check on shell-written files | OPERATIONAL since 2026-12-26 | `Cursor-Governance` #2372 | `Cursor-Governance` |
@@ -80,8 +80,8 @@ Kept apart (ADR-INTEL-035):
 
 | Class | Production count | Note |
 |---|---|---|
-| shown | 163 | Overstated: see First counted night. The 11 events before counting existed cannot be recovered |
-| resolved | 0 | Hosted sessions could not report one. Its own class. Never prevented, never accepted |
+| shown | 332 | The first 327 are overstated: see First counted night. The 11 events before counting existed cannot be recovered |
+| resolved | 1 | Since 1.5.0. Its own class. Never prevented, never accepted |
 | accepted, false positive, quick fix applied, reverted | 0 | Each needs an explicit act. The false-positive ratio stays null until somebody gives a verdict |
 | not evaluated, unknown | Reported as such | Never as zero |
 
@@ -106,6 +106,19 @@ as stored; each event names its `lsp_version`, and the corpus keeps only its has
 
 One test event reached the corpus by mistake while this was diagnosed (2026-12-26T13:06Z, a `diagnostic_dismissed`
 that names no pack). It cannot become an outcome.
+
+## Nights since
+
+| Scheduled run | Shown, total | Resolved, total | What the night added |
+|---|---|---|---|
+| 51940179328, 12-26 | 163 | 0 | 1.4.0 only |
+| 52100723392, 12-27 | 327 | 0 | +164. 1.5.0 was pinned halfway through |
+| 52284004945, 12-28 | 332 | 1 | +5 shown, **+1 resolved**, the first one |
+
+Read the drop with care. Far fewer events of any kind arrived that day (13 new records before the nightly
+bundles, against 186 the day before), so less work explains part of it, and the report cannot say which version sent
+an event. The one resolved finding says that a warning was shown and then gone. It does not say why, or in which
+session: the event carries neither.
 
 ## Rule growth
 
@@ -141,19 +154,16 @@ measured reduction.
 | G1 Producer continuity | PASS | Scheduled runs above, and the recovery of 12-24 |
 | G2 Reuse and deduplication | PASS | 7 duplicates refused on 12-25. No second store |
 | G3 Event retention | DEFERRED | Founder decision. No store was built |
-| G4 Effectiveness counting, replay, readback | CONNECTED, not a PASS | Production counts, stores and reads back every night. What it is sent is overstated until the two fixes run |
-| G5 Natural consumption | BLOCKED | Ordinary installation and exposure are witnessed. A correction could not be reported from a hosted session |
-| G6 Decision influence | BLOCKED | Needs a reported correction. No agent decision can be attributed to the pack today |
+| G4 Effectiveness counting, replay, readback | PASS | Production counts shown and resolved apart, stores them and reads them back every night. The total keeps the 327 overstated ones |
+| G5 Natural consumption | BLOCKED | Installation, exposure and one correction are witnessed. One event of unknown session is not a pattern |
+| G6 Decision influence | BLOCKED | A correction does not say what caused it. No agent decision can be attributed to the pack today |
 | G7 Verified repair learning | PASS, thin | One verified repair names the rule, and it is in the score |
 | G8 Evidence-driven rule growth | PASS | Ranked. Correct no-publication |
 | G9 Operator visibility | PASS | Live in Command Center 0.3.4, read back on 2026-12-26 |
-| G10 Sustained operation | BLOCKED | Producer: two of three scheduled ingests passed and the failure was recovered. Consumer: one night |
+| G10 Sustained operation | BLOCKED | Producer: two of three scheduled ingests passed and the failure was recovered. Since then every scheduled ingest passed. Consumer: three nights, one of them on corrected events |
 | G11 Value | BLOCKED | Measured. No effect can be shown |
 
 ## What only the operator can do
 
-1. **Merge** `l9-ci-debt-lsp` #152 (it releases 1.5.0) and `Cursor-Governance` #2382, in either order. Core's
-   binding engine then moves the pinned version.
-
-After that, G5 and G6 are decided by whether ordinary sessions produce `resolved` outcomes under 1.5.0, and G4 by a
-night whose events come from it.
+Nothing is open. The rest needs time: G5 and G6 need more ordinary corrections, G10 more nights on corrected events,
+G11 a measurable effect.
