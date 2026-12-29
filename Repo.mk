@@ -1,7 +1,8 @@
 # Repository-owned implementation of the make-v2 execution phases.
 #
 # CI parity:
-#   setup     -> the install steps of l9-lint-test.yml
+#   setup     -> repo-install, every workflow's install step (.venv from
+#                uv.lock), then the pinned semgrep
 #   validate  -> byte-compile and import the package
 #   check     -> ruff check, ruff format --check, then mypy (blocking)
 #   test-fast -> the bounded pull-request selection
@@ -21,12 +22,19 @@ SEMGREP_VERSION := 1.186.0
 SEMGREP_VENV := $(VENV)/tools/semgrep
 export PATH := $(BIN):$(SEMGREP_VENV)/bin:$(PATH)
 
-.PHONY: repo-setup repo-validate repo-check repo-test-fast repo-test
+.PHONY: repo-setup repo-install repo-validate repo-check repo-test-fast repo-test
 
-repo-setup: ## Create .venv, install the project with dev extras, and provision pinned semgrep
+# Dependencies come from uv.lock and nowhere else: `uv sync --locked` installs
+# the versions and hashes it records and fails when pyproject.toml has outgrown
+# it, instead of resolving again. --inexact keeps pip and uv in the environment.
+# `python -m uv` is the uv installed by hash above; Core's expense judge reads
+# ./.venv/bin/uv as a script missing from the tree and refuses it.
+repo-install: ## Create .venv and install the project with dev extras from uv.lock
 	@test -x "$(BIN)/python" || $(PYTHON) -m venv "$(VENV)"
-	@"$(BIN)/pip" install --quiet --upgrade pip
-	@"$(BIN)/pip" install --quiet -e ".[dev]"
+	@"$(BIN)/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r requirements/uv-bootstrap.txt
+	@UV_PROJECT_ENVIRONMENT="$(VENV)" UV_PYTHON_DOWNLOADS=never "$(BIN)/python" -m uv sync --quiet --locked --inexact --extra dev --python "$(BIN)/python"
+
+repo-setup: repo-install ## Locked install, then the pinned semgrep
 	@test -x "$(SEMGREP_VENV)/bin/semgrep" || $(PYTHON) -m venv "$(SEMGREP_VENV)"
 	@"$(SEMGREP_VENV)/bin/pip" install --quiet "semgrep==$(SEMGREP_VERSION)"
 

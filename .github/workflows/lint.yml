@@ -34,8 +34,14 @@ jobs:
           git checkout --detach FETCH_HEAD
           git remote set-url origin \
             "https://github.com/${REPOSITORY}.git"
-      - name: Install ruff
-        run: python -m pip install --disable-pip-version-check --no-input "ruff>=0.9,<1"
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Install project (ruff at uv.lock's version)
+        run: |
+          make repo-install
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Ruff check
         run: ruff check .
       - name: Ruff format check
@@ -72,7 +78,9 @@ jobs:
           python-version: "3.12"
       - name: Install project and type toolchain
         run: |
-          python -m pip install --disable-pip-version-check --no-input \
-            -e ".[dev]" -r requirements-ci.txt
+          make repo-install
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m pip install --disable-pip-version-check --no-input \
+            -r requirements-ci.txt
       - name: Mypy static type gate
         run: python -m mypy

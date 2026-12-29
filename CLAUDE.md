@@ -24,6 +24,10 @@ pydantic.
   `ruff check . && ruff format --check . && mypy && pytest -q`.
 - Keep `from __future__ import annotations` and full type hints on every
   module — the `mypy` gate runs in `--strict` mode over `src/`.
+- Install with `make setup` (or `make repo-install`, without Semgrep): both run
+  `uv sync --locked`. After editing a dependency in `pyproject.toml`, run
+  `uv lock` and commit both files. `tests/contracts/test_locked_install.py`
+  refuses a stale lock and an install step that bypasses it.
 - Each phase consumes only the **verified** output of the previous phase and
   hashes its own output; represent missing data explicitly as `unknown`.
 - Reference SDK/intelligence schemas under `schemas/intelligence/`; never

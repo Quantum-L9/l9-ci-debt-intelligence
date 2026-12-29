@@ -47,15 +47,8 @@ jobs:
           persist-credentials: false
       - name: Install project
         run: |
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -e ".[dev]"
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -r requirements/snapshot.txt \
-            -r requirements/publication.txt
+          make repo-install
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install Semgrep (isolated)
         run: pipx install semgrep==1.186.0
       - name: Run complete Phase 1–6 suite
