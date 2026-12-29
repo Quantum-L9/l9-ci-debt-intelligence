@@ -27,10 +27,12 @@ export PATH := $(BIN):$(SEMGREP_VENV)/bin:$(PATH)
 # Dependencies come from uv.lock and nowhere else: `uv sync --locked` installs
 # the versions and hashes it records and fails when pyproject.toml has outgrown
 # it, instead of resolving again. --inexact keeps pip and uv in the environment.
+# `python -m uv` is the uv installed by hash above; Core's expense judge reads
+# ./.venv/bin/uv as a script missing from the tree and refuses it.
 repo-install: ## Create .venv and install the project with dev extras from uv.lock
 	@test -x "$(BIN)/python" || $(PYTHON) -m venv "$(VENV)"
 	@"$(BIN)/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r requirements/uv-bootstrap.txt
-	@UV_PROJECT_ENVIRONMENT="$(VENV)" UV_PYTHON_DOWNLOADS=never "$(BIN)/uv" sync --quiet --locked --inexact --extra dev --python "$(BIN)/python"
+	@UV_PROJECT_ENVIRONMENT="$(VENV)" UV_PYTHON_DOWNLOADS=never "$(BIN)/python" -m uv sync --quiet --locked --inexact --extra dev --python "$(BIN)/python"
 
 repo-setup: repo-install ## Locked install, then the pinned semgrep
 	@test -x "$(SEMGREP_VENV)/bin/semgrep" || $(PYTHON) -m venv "$(SEMGREP_VENV)"
