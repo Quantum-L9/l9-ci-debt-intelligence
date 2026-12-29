@@ -40,7 +40,23 @@ observation:
     - recurrence_outcome
     - false_positive_disposition
     - pack_version
+    - observed_stage
   unknown_representation: null
+  observed_stage:
+    # ADR-INTEL-037. Stated by the producer or absent; never inferred.
+    pre_merge:
+      - pull_request
+      - merge_group
+    default_branch:
+      - push
+      - schedule
+      - manual
+      - not stated
+    rules:
+      - every figure in the recurrence, co-occurrence, effort and effectiveness reports is computed from default-branch observations only
+      - an observation that states no stage is default-branch
+      - pre-merge observations are counted beside those figures and never added into them
+      - where no observation states a stage, every report and the analysis run identity are what they were before the dimension existed
 metrics:
   recurrence:
     grouping:
@@ -50,12 +66,24 @@ metrics:
       - an event is one occurrence
       - a finding bundle is a census, and a repository counts with its largest one
       - a finding that is still open at a later scan is not a new occurrence
+      - occurrence_count is default-branch occurrences only
     outputs:
       - occurrence_count
       - distinct_scope_count
       - distinct_producer_count
       - first_scope
       - last_scope
+  stage_recurrence:
+    report: stage-recurrence-report.json
+    written_when: at least one observation states its stage
+    grouping:
+      - recurrence_fingerprint
+      - event_class
+    outputs:
+      - default_branch_occurrence_count
+      - pre_merge_occurrence_count
+      - stage_occurrence_counts
+      - stage_presence
   cooccurrence:
     scope: occurrence_scope
     grouping:
@@ -119,6 +147,9 @@ manifest:
     - report_hashes
     - deterministic_output_hash
     - limitations
+  counts:
+    observation_count: default-branch observations, which the four reports are computed from
+    pre_merge_observation_count: present only when a stage is stated; never part of observation_count
 phase_4:
   includes:
     - analytical observation projection

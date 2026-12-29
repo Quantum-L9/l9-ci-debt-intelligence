@@ -15,9 +15,11 @@ from l9_debt_intelligence.snapshots.hashing import (
 
 from .metrics import (
     cooccurrence_rows,
+    default_branch_observations,
     effectiveness_rows,
     effort_rows,
     recurrence_rows,
+    stage_recurrence_rows,
 )
 from .projection import load_observations
 
@@ -27,6 +29,21 @@ REPORT_FILES = {
     "effort": "effort-atlas.json",
     "effectiveness": "rule-effectiveness.json",
 }
+
+# Written only for a snapshot in which at least one observation states the stage
+# it was observed in (ADR-INTEL-037). A snapshot where none does -- every one
+# built before producers could state it -- gets the four reports above, the same
+# report hashes and so the same analysis run identity as before. Adding a report,
+# or a field to a row, for every snapshot would have re-identified every
+# recorded analysis run and every candidate and pack compiled from one.
+STAGE_REPORT = "stage_recurrence"
+OPTIONAL_REPORT_FILES = {
+    STAGE_REPORT: "stage-recurrence-report.json",
+}
+NOT_STATED_LIMITATION = (
+    "observed_stage not stated for some observations; they are counted as "
+    "default-branch"
+)
 
 
 def report_document(
@@ -50,7 +67,12 @@ def build_analytics(
 ) -> dict[str, Any]:
     snapshot_path = snapshot_path.resolve()
     snapshot_id = snapshot_path.name
-    observations = load_observations(snapshot_path)
+    everything = load_observations(snapshot_path)
+    # The four reports, their limitations and `observation_count` are computed
+    # from default-branch observations only. Where no observation states a
+    # stage that is every observation. Pre-merge observations are reported
+    # beside them, in the stage report, and never enter them.
+    observations = default_branch_observations(everything)
     limitations: list[str] = []
     if any(item.occurrence_scope.startswith("record:") for item in observations):
         limitations.append(
@@ -87,6 +109,16 @@ def build_analytics(
             limitations,
         ),
     }
+    stage_stated = any(item.observed_stage is not None for item in everything)
+    if stage_stated:
+        reports[STAGE_REPORT] = report_document(
+            "l9.stage-recurrence-report/v1",
+            snapshot_id,
+            stage_recurrence_rows(everything),
+            [NOT_STATED_LIMITATION]
+            if any(item.observed_stage is None for item in everything)
+            else [],
+        )
     report_hashes = {
         name: sha256_bytes(canonical_json(document))
         for name, document in sorted(reports.items())
@@ -107,6 +139,12 @@ def build_analytics(
         "report_hashes": report_hashes,
         "limitations": sorted(set(limitations)),
     }
+    if stage_stated:
+        # `observation_count` stays the default-branch count the reports were
+        # computed from; the rest of what the snapshot holds is counted here.
+        deterministic_document["pre_merge_observation_count"] = len(everything) - len(
+            observations
+        )
     manifest = {
         "schema_version": "l9.analysis-manifest/v1",
         **deterministic_document,
@@ -123,10 +161,9 @@ def build_analytics(
         )
     )
     try:
+        filenames = {**REPORT_FILES, **OPTIONAL_REPORT_FILES}
         for name, document in reports.items():
-            (temporary / REPORT_FILES[name]).write_bytes(
-                canonical_json(document) + b"\n"
-            )
+            (temporary / filenames[name]).write_bytes(canonical_json(document) + b"\n")
         (temporary / "manifest.json").write_bytes(canonical_json(manifest) + b"\n")
         if destination.exists():
             existing = json.loads(

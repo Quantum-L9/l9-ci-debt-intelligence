@@ -46,6 +46,11 @@
       "type": "string",
       "pattern": "^repository_[0-9a-f]{64}$"
     },
+    "observed_stage": {
+      "description": "Optional (ADR-INTEL-037). The kind of run the failure was observed in. Asserted because it is read: analytics counts pre-merge observations (pull_request, merge_group) apart from default-branch ones (push, schedule, manual). Absence is the representation of every event before 2026-12-29 and means the stage was not stated; it stays valid and is counted as default-branch. A value outside this list is refused rather than guessed at.",
+      "type": "string",
+      "enum": ["pull_request", "merge_group", "push", "schedule", "manual"]
+    },
     "provider": {
       "type": "string",
       "minLength": 1,

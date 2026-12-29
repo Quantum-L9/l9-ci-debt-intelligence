@@ -7,8 +7,13 @@ the Resolver's existing chain, so they arrive here as the already-admitted
 The same failure can then be reported twice for one repository and revision:
 once from the pull-request run and once from the nightly run.
 
-These tests state what Intelligence does with that pair today. They change no
-behaviour. The rule is in `ingestion/identity.py` `record_id` and
+These tests state what Intelligence does with that pair. The identity findings
+are unchanged since they were written. What is new since 2026-12-29
+(ADR-INTEL-037) is the last test: when the two events state the stage they were
+observed in, the pair is still two records, but the recurrence report counts
+only the default-branch one, and the pull-request one is counted beside it.
+Without a stated stage the pair counts as two occurrences, as before. The rule
+is in `ingestion/identity.py` `record_id` and
 `ingestion/service.py` `IngestionService.ingest`: a corpus record is identified
 by the producer, its contract, the event class, the producer's event id and the
 hash of the whole stored payload. The failure fingerprint is one field inside
@@ -35,7 +40,11 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from l9_debt_intelligence.analytics.metrics import occurrence_count, recurrence_rows
+from l9_debt_intelligence.analytics.metrics import (
+    occurrence_count,
+    recurrence_rows,
+    stage_recurrence_rows,
+)
 from l9_debt_intelligence.analytics.models import LearningObservation
 from l9_debt_intelligence.ingestion.models import IngestionResult
 from l9_debt_intelligence.ingestion.resolver_feedback import ResolverFeedbackAdapter
@@ -180,12 +189,13 @@ class PullRequestHarvestIdentityTests(unittest.TestCase):
         self.assertEqual(2, len(self.records()))
 
     def test_the_two_records_count_as_two_occurrences_of_one_failure(self) -> None:
-        """What forwarding both would do to the recurrence report.
+        """What forwarding both does when neither event states its stage.
 
         The learning projection does recognise the pair as one kind of failure
         in one repository: one recurrence fingerprint, one scope. It still
         counts two occurrences, because a feedback event is counted once per
-        record (`analytics/metrics.py` `occurrence_count`).
+        record (`analytics/metrics.py` `occurrence_count`) and an event that
+        states no stage is counted as default-branch.
         """
         observations = self.observations(
             self.ingest(pull_request_run_event()),
@@ -201,6 +211,40 @@ class PullRequestHarvestIdentityTests(unittest.TestCase):
         rows = recurrence_rows(observations)
         self.assertEqual(1, len(rows))
         self.assertEqual(2, rows[0]["occurrence_count"])
+
+    def test_with_stated_stages_the_pair_is_one_occurrence_and_one_beside_it(
+        self,
+    ) -> None:
+        """ADR-INTEL-037: still two records, no longer two occurrences.
+
+        Identity is untouched: the stage is one more field in the stored
+        payload, so the two events stay two records. The recurrence report now
+        counts the nightly one only. The pull-request one is in the stage
+        report, beside it.
+        """
+        from_pull_request = pull_request_run_event()
+        from_pull_request["observed_stage"] = "pull_request"
+        from_nightly = nightly_run_event()
+        from_nightly["observed_stage"] = "schedule"
+
+        first = self.ingest(from_pull_request)
+        second = self.ingest(from_nightly)
+        self.assertNotEqual(first.record_id, second.record_id)
+        self.assertEqual(2, len(self.records()))
+        observations = self.observations(first, second)
+
+        self.assertEqual(
+            ["pull_request", "schedule"],
+            [item.observed_stage for item in observations],
+        )
+        self.assertEqual(1, len({item.recurrence_fingerprint for item in observations}))
+
+        (row,) = recurrence_rows(observations)
+        self.assertEqual(1, row["occurrence_count"])
+        (staged,) = stage_recurrence_rows(observations)
+        self.assertEqual(1, staged["default_branch_occurrence_count"])
+        self.assertEqual(1, staged["pre_merge_occurrence_count"])
+        self.assertEqual("both", staged["stage_presence"])
 
 
 if __name__ == "__main__":

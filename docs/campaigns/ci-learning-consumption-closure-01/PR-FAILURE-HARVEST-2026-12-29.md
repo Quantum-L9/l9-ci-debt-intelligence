@@ -112,3 +112,39 @@ Forwarding stays off until all of these are recorded:
 
 No ingestion behaviour, contract, schema, threshold or policy. No producer added or activated. The campaign's
 standing decisions in the [README](README.md) hold.
+
+## Addition, later on 2026-12-29: counting by stage
+
+Additive. Everything above stands as written for the time it was written, except the three points marked below.
+
+The operator's decision, verbatim:
+
+> Build The fix is to carry the stage (pull request, merge queue, nightly) in the event and have the analytics count per stage. That is an addition to the event contract in the resolver and a matching change in the intelligence analytics. It is small, but it is a contract change, so I would not call it a quick fix or slip it in.
+
+Stage-aware counting is the condition switch-on item 4 was waiting on. Recorded in
+[ADR-INTEL-037](../../architecture/ADRs/ADR-INTEL-037-observed-stage-and-default-branch-counting.md).
+
+What is now true in this repository:
+
+| Fact | Where |
+|---|---|
+| The consumer view admits an optional `observed_stage`: `pull_request`, `merge_group`, `push`, `schedule`, `manual`. Any other value is refused | [`resolver-feedback.schema.json`](../../../schemas/intelligence/consumers/resolver-feedback.schema.json) |
+| The stage reaches the learning observation and is no part of the recurrence key | [`learning.py`](../../../src/l9_debt_intelligence/ingestion/learning.py) |
+| Recurrence, co-occurrence, effort and rule effectiveness count default-branch observations only: `push`, `schedule`, `manual` and not stated | [`metrics.py`](../../../src/l9_debt_intelligence/analytics/metrics.py) |
+| Pre-merge observations are counted beside them, in `stage-recurrence-report.json` | [`builder.py`](../../../src/l9_debt_intelligence/analytics/builder.py) |
+| An event with no stage, and a corpus with none, are identified exactly as before | [`test_observed_stage.py`](../../../tests/analytics/test_observed_stage.py) |
+
+What this supersedes above:
+
+- **"No producer, contract, schema, ingestion rule or policy changed"** and **"Not changed"** were true of that record. This addition changes the consumer schema, the learning observation and the analytics. It adds no producer, activates none, and changes no threshold, weight or policy.
+- **Duplicates.** A pull-request event and a nightly event for one failure are still two corpus records. When both state their stage they are one occurrence in the recurrence report and one pre-merge occurrence beside it, not two occurrences. When neither does, they are two occurrences, as the table says.
+- **Switch-on item 4** asked that the pair be one corpus record. That is not what was built, and identity is unchanged. The count it protected is protected another way: a stated pre-merge event cannot enter it.
+
+Still required before anything is forwarded:
+
+1. Items 1, 2, 3 and 5 above, unchanged. Labelling policy and infrastructure failures is not done by the stage.
+2. The Resolver's change is merged, and every harvested pull-request event it builds states `observed_stage`. A harvested event without a stage counts as default-branch.
+3. A release containing ADR-INTEL-037 is deployed at the ingress before any producer emits the property. Merging this repository does not change the deployed ingress. An ingress without this change does not refuse the property; it admits the event, ignores the stage and counts a pull-request event as an ordinary occurrence.
+4. The operator decides. Until then the Resolver emits the property only on explicit opt-in, and nothing publishes it.
+
+Not known from here: what the Resolver emits, and when. The fixtures used here are this repository's own.
