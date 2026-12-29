@@ -56,14 +56,8 @@ jobs:
           python-version: "3.12"
       - name: Install project
         run: |
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -e ".[dev]"
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -r requirements/snapshot.txt
+          make repo-install
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run complete Phase 1–4 suite
         # Nightly, Core's full suite runs these; the schedule runs the exercise.
         if: github.event_name != 'schedule'

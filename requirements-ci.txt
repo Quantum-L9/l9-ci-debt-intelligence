@@ -1,6 +1,6 @@
 # CI-only type-checking toolchain.
 #
-# Installed on top of `pip install -e ".[dev]"` so the static type gate
+# Installed on top of the locked install (`make repo-install`) so the type gate
 # (`mypy src`) has its runner and the third-party type stubs it needs.
 # pyarrow ships no stubs and is handled via ignore_missing_imports in the
 # [tool.mypy] overrides in pyproject.toml. The package uses stdlib

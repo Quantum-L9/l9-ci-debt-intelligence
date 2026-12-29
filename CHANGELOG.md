@@ -49,6 +49,12 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Changed
 
+- **CI installs from `uv.lock`.** `make setup` and every workflow, the signed
+  publication included, ran a fresh `pip` resolution, so two runs of one commit
+  could test different versions. They now run `uv sync --locked`, which fails
+  when the lock is stale. `requirements/snapshot.txt` and
+  `requirements/publication.txt` are no longer installed; a test holds the lock
+  to their floors. The mypy pin stays in `requirements-ci.txt`.
 - **A scheduled publication says what it did, and a missed ingest is not a
   quiet night.** A run that published nothing ended green with one line, and
   it took any snapshot of the last 36 hours without saying whose night it was,

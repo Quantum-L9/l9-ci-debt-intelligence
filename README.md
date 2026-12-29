@@ -42,8 +42,13 @@ stay in candidate state. Recommendations are advisory only.
 ## Install
 
 ```bash
-python -m pip install -e ".[dev]"
+make repo-install      # .venv from uv.lock; fails if the lock is stale
+. .venv/bin/activate
 ```
+
+CI installs the same way. After editing a dependency in `pyproject.toml`, run
+`uv lock` and commit both files. `make setup` also installs the pinned Semgrep
+the compilation tests run.
 
 ## CLI
 

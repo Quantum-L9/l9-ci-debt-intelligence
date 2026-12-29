@@ -93,15 +93,8 @@ jobs:
           }
       - name: Install project
         run: |
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -e ".[dev]"
-          python -m pip install \
-            --disable-pip-version-check \
-            --no-input \
-            -r requirements/snapshot.txt \
-            -r requirements/publication.txt
+          make repo-install
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       # compile-candidates executes each semgrep_reference through
       # l9_ci.evaluation.evaluate_source (compilation/regression.py
       # default_evaluator), which runs `semgrep` from PATH; without it every
