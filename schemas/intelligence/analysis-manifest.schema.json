@@ -25,6 +25,12 @@
       "pattern": "^cs_[0-9a-f]{64}$"
     },
     "observation_count": {
+      "description": "Default-branch observations: the ones the recurrence, co-occurrence, effort and effectiveness reports are computed from (ADR-INTEL-037). Every observation, where none states a stage.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "pre_merge_observation_count": {
+      "description": "Present only when at least one observation states the stage it was observed in. Observations stated as pull_request or merge_group; counted beside observation_count, never inside it.",
       "type": "integer",
       "minimum": 0
     },

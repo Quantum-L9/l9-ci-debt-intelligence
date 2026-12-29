@@ -70,6 +70,10 @@ manifest:
     # exclusions below are unchanged.
     owner: contracts/learning_columns.py
     role: opaque pass-through to phase 3
+    # ADR-INTEL-037. A sparse column is appended to a partition only when one of
+    # its rows states it. A partition where none does keeps the schema, rows
+    # and content hash it had before sparse columns existed.
+    sparse: appended per partition, only when stated
   partition_hashes:
     # Each partition entry carries two hashes. `sha256` is the integrity hash
     # of the file's exact bytes; those bytes name the writing library in the

@@ -7,7 +7,7 @@ from typing import Any
 from l9_debt_intelligence.contracts.canonical import canonical_json
 from l9_debt_intelligence.snapshots.hashing import sha256_bytes
 
-from .builder import REPORT_FILES
+from .builder import OPTIONAL_REPORT_FILES, REPORT_FILES
 from .errors import AnalyticsVerificationError
 
 
@@ -24,7 +24,16 @@ def verify_analytics(path: Path) -> dict[str, Any]:
     report_hashes = manifest.get("report_hashes")
     if not isinstance(report_hashes, dict):
         raise AnalyticsVerificationError("report_hashes must be an object")
-    for name, filename in REPORT_FILES.items():
+    # An optional report is part of a run exactly when its manifest hashes it.
+    # One that is hashed and missing, or present and not hashed, is a run that
+    # does not say what it contains.
+    present = dict(REPORT_FILES)
+    for name, filename in OPTIONAL_REPORT_FILES.items():
+        if name in report_hashes:
+            present[name] = filename
+        elif (path / filename).exists():
+            raise AnalyticsVerificationError(f"report is not in manifest: {filename}")
+    for name, filename in present.items():
         report_path = path / filename
         if not report_path.is_file():
             raise AnalyticsVerificationError(f"missing report: {filename}")
@@ -41,6 +50,12 @@ def verify_analytics(path: Path) -> dict[str, Any]:
         "report_hashes": manifest["report_hashes"],
         "limitations": manifest["limitations"],
     }
+    # Included only when present, so the hash of a manifest written for a
+    # snapshot that states no stage is reproduced exactly as it was written.
+    if "pre_merge_observation_count" in manifest:
+        deterministic_document["pre_merge_observation_count"] = manifest[
+            "pre_merge_observation_count"
+        ]
     output_hash = sha256_bytes(canonical_json(deterministic_document))
     if output_hash != manifest.get("deterministic_output_hash"):
         raise AnalyticsVerificationError("analysis deterministic output hash mismatch")
@@ -50,6 +65,6 @@ def verify_analytics(path: Path) -> dict[str, Any]:
         "analysis_run_id": manifest["analysis_run_id"],
         "source_snapshot_id": manifest["source_snapshot_id"],
         "observation_count": manifest["observation_count"],
-        "verified_report_count": len(REPORT_FILES),
+        "verified_report_count": len(present),
         "deterministic_output_hash": output_hash,
     }

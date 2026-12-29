@@ -61,6 +61,25 @@ LEARNING_COLUMNS: tuple[str, ...] = (
     "pack_version",
 )
 
+#: Columns carried only when a row states them (ADR-INTEL-037). They are not in
+#: `LEARNING_COLUMNS` because that tuple is the fixed part of every partition:
+#: appending to it would change the content hash of every partition, including
+#: those over records that state nothing new, and with it every snapshot,
+#: analysis run and compiled candidate identity already recorded. A sparse
+#: column is appended, in this order, only to a partition in which at least one
+#: row states it. A partition where none does is written exactly as before.
+SPARSE_COLUMNS: tuple[str, ...] = ("observed_stage",)
+
+#: The stages a producer may state for the run an event was observed in. An
+#: absent value means the stage was not stated; it is never one of these.
+OBSERVED_STAGES: tuple[str, ...] = (
+    "pull_request",
+    "merge_group",
+    "push",
+    "schedule",
+    "manual",
+)
+
 #: Columns carrying an integer rather than a string. Missing stays null: the
 #: analytical rules forbid converting an unknown effort to zero.
 INTEGER_COLUMNS: frozenset[str] = frozenset({"effort_minutes"})
@@ -85,7 +104,9 @@ def coerce_row(document: Mapping[str, Any]) -> dict[str, Any]:
 
     Unknown keys are dropped rather than carried: a tabular partition has a
     fixed schema, and silently widening it on a producer's extra field would
-    change every partition hash. Absent optional columns become null.
+    change every partition hash. Absent optional columns become null. A sparse
+    column is the exception: it is carried only when stated, and is otherwise
+    absent rather than null, so a row that states none is the row it always was.
     """
     scope = document.get("occurrence_scope")
     if not isinstance(scope, str) or not scope:
@@ -116,6 +137,11 @@ def coerce_row(document: Mapping[str, Any]) -> dict[str, Any]:
             row[column] = value if isinstance(value, int) and value >= 0 else None
         else:
             row[column] = value if isinstance(value, str) and value else None
+    stage = document.get("observed_stage")
+    if stage is not None:
+        if stage not in OBSERVED_STAGES:
+            raise LearningColumnError("observation observed_stage is not a stage")
+        row["observed_stage"] = stage
     return row
 
 
@@ -126,4 +152,6 @@ def sort_key(row: Mapping[str, Any]) -> tuple[str, ...]:
     happened to be derived in, or two runs over the same corpus would write
     different partition bytes.
     """
-    return tuple(str(row.get(column) or "") for column in LEARNING_COLUMNS)
+    return tuple(
+        str(row.get(column) or "") for column in LEARNING_COLUMNS + SPARSE_COLUMNS
+    )

@@ -50,7 +50,10 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from l9_debt_intelligence.contracts.errors import ContractError
-from l9_debt_intelligence.contracts.learning_columns import REPOSITORY_PSEUDONYM
+from l9_debt_intelligence.contracts.learning_columns import (
+    OBSERVED_STAGES,
+    REPOSITORY_PSEUDONYM,
+)
 
 SCHEMA_VERSION = "l9.learning-observation/v1"
 DEFAULT_SCHEMA = (
@@ -152,8 +155,9 @@ def _observation(
     validation_outcome: str | None = None,
     false_positive_disposition: str | None = None,
     pack_version: str | None = None,
+    observed_stage: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    observation: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "record_id": record_id,
         "producer_id": producer_id,
@@ -170,6 +174,14 @@ def _observation(
         "false_positive_disposition": false_positive_disposition,
         "pack_version": pack_version,
     }
+    # Stated or absent, never null (ADR-INTEL-037). Stored observations are
+    # write-once per record, so a key added to every observation would make the
+    # redelivery of any event already in a store an immutable-object collision.
+    # Without the key, an event that states no stage derives the bytes it
+    # always derived.
+    if observed_stage is not None:
+        observation["observed_stage"] = observed_stage
+    return observation
 
 
 def _finding_bundle_observations(
@@ -263,6 +275,19 @@ def _resolver_feedback_observations(
         scope, limitations = _scope(payload, record_id)
     else:
         scope, limitations = subject, []
+    # The kind of run the failure was observed in (ADR-INTEL-037). It is carried
+    # beside the recurrence key and is no part of it: the same failure on a pull
+    # request and on the default branch is one kind of failure, counted apart.
+    # Absent means the producer did not state it, which is every event before
+    # the field existed. A value outside the declared list is refused here as it
+    # is by the consumer view: read as "not stated" it would be counted as a
+    # default-branch occurrence, which is the one thing it may not become.
+    observed_stage = payload.get("observed_stage")
+    if observed_stage is not None and observed_stage not in OBSERVED_STAGES:
+        raise LearningProjectionError(
+            "resolver feedback event states an observed_stage that is not a "
+            "declared stage"
+        )
     failure = payload.get("failure")
     failure_fingerprint = (
         _text(failure.get("fingerprint")) if isinstance(failure, Mapping) else None
@@ -316,6 +341,7 @@ def _resolver_feedback_observations(
                 ),
                 remediation_class=remediation_class,
                 validation_outcome=validation_outcome,
+                observed_stage=observed_stage,
             )
         ],
         limitations,

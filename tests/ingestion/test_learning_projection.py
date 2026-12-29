@@ -23,6 +23,7 @@ from typing import Any
 
 from l9_debt_intelligence.contracts.learning_columns import (
     LEARNING_COLUMNS,
+    SPARSE_COLUMNS,
     LearningColumnError,
     coerce_row,
 )
@@ -283,7 +284,7 @@ class ColumnContract(unittest.TestCase):
             "producer_contract",
         }
         declared = set(schema["properties"]) - identity
-        self.assertEqual(declared, set(LEARNING_COLUMNS))
+        self.assertEqual(declared, set(LEARNING_COLUMNS) | set(SPARSE_COLUMNS))
 
     def test_the_column_tuple_matches_the_phase_3_model(self) -> None:
         """Three places name these; none may drift from the others."""
@@ -298,7 +299,7 @@ class ColumnContract(unittest.TestCase):
             "producer_contract",
         }
         model = {field.name for field in fields(LearningObservation)} - identity
-        self.assertEqual(model, set(LEARNING_COLUMNS))
+        self.assertEqual(model, set(LEARNING_COLUMNS) | set(SPARSE_COLUMNS))
 
     def test_a_row_without_a_grouping_key_is_refused(self) -> None:
         with self.assertRaises(LearningColumnError):
