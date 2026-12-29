@@ -12,10 +12,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ruff:
-    # L6 (2026-12-21): Repo.mk repo-check runs this in Core's required check on a
-    # pull request into main; here it runs only where Core does not.
-    if: >-
-      github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch)
+    # Runs on every pull request, push and dispatch. From 2026-12-21 (L6) it
+    # skipped pull requests into main for Core's required check, which has not
+    # been required on this repository since that day (organization ruleset
+    # 21895545 requires no workflow; rules/branches/main read 2026-12-29). It
+    # goes back to Core, the one owner, when Core's check is required here.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,10 +41,11 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
   mypy:
-    # L6 (2026-12-21): Repo.mk repo-check runs this in Core's required check on a
-    # pull request into main; here it runs only where Core does not.
-    if: >-
-      github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch)
+    # Runs on every pull request, push and dispatch. From 2026-12-21 (L6) it
+    # skipped pull requests into main for Core's required check, which has not
+    # been required on this repository since that day (organization ruleset
+    # 21895545 requires no workflow; rules/branches/main read 2026-12-29). It
+    # goes back to Core, the one owner, when Core's check is required here.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
