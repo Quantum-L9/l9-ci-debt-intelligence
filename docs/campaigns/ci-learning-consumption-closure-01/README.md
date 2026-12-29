@@ -18,6 +18,8 @@ see [First counted night](#first-counted-night). Nothing in this record is a cla
 | An agent that writes files through the shell saw no finding | The edit-time check ran only after the Edit and Write tools | The same check runs on the files a shell command wrote (`Cursor-Governance` #2372) |
 | The operator's page always said "not measured" | It read a folder nothing writes to | It reads the real releases, nightly runs and effectiveness reports (`l9-command-center` #15) |
 
+Extended 2026-12-29: [pull-request failure harvest, record-only week](PR-FAILURE-HARVEST-2026-12-29.md).
+
 ## Standing decisions kept
 
 - "Report event retention as still missing; don't build a store." **Event retention is still missing.** What

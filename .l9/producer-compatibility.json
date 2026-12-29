@@ -22,7 +22,7 @@
     },
     "Quantum-L9/l9-ci-core": {
       "status": "planned",
-      "planned_reason": "l9-ci-core does not emit l9.core-gate-event/v1; the token appears only in this repository's own contracts, docs, and fixtures.",
+      "planned_reason": "l9-ci-core does not emit l9.core-gate-event/v1; the token appears only in this repository's own contracts, docs, and fixtures. 2026-12-29: a planned Core nightly harvest of failed pull-request runs covers the gate-outcome purpose through the Resolver's l9.intelligence-feedback-event/v1 until l9.core-gate-event/v1 is built; it is record-only for its first week and forwards nothing (docs/campaigns/ci-learning-consumption-closure-01/PR-FAILURE-HARVEST-2026-12-29.md).",
       "event_classes": ["gate_outcome"],
       "contract_versions": ["l9.core-gate-event/v1"],
       "required_sdk_contract": "l9.integration-contract/v1"
@@ -31,7 +31,8 @@
       "status": "active",
       "event_classes": ["verification_outcome"],
       "contract_versions": ["l9.intelligence-feedback-event/v1"],
-      "required_sdk_contract": "l9.integration-contract/v1"
+      "required_sdk_contract": "l9.integration-contract/v1",
+      "note": "2026-12-29: once forwarding is switched on, a feedback event may originate from a failed pull-request run harvested by Core's nightly, as well as from a nightly run. Same producer, contract and ingestion path; Intelligence reads no field that says which kind of run an event came from. Nothing is forwarded during the record-only week (docs/campaigns/ci-learning-consumption-closure-01/PR-FAILURE-HARVEST-2026-12-29.md). Later on 2026-12-29 (ADR-INTEL-037): that sentence about reading no such field is superseded. The consumer view admits one optional top-level property, observed_stage (pull_request, merge_group, push, schedule, manual), and analytics counts pre-merge observations apart from default-branch ones. An event without it is unchanged. The contract version is unchanged. A deployed ingress older than this change admits an event that carries it, because the view tolerates unknown properties, and counts it as an ordinary occurrence; so the producer emits it only on explicit opt-in, after the ingress runs this change."
     },
     "Quantum-L9/l9-pr-repair": {
       "status": "planned",

@@ -68,6 +68,11 @@
     },
     "pack_version": {
       "type": ["string", "null"]
+    },
+    "observed_stage": {
+      "description": "Present only when the producer stated the stage (ADR-INTEL-037). Never null: an observation whose stage was not stated omits the key, so an observation derived before the field existed is byte-identical to one derived now.",
+      "type": "string",
+      "enum": ["pull_request", "merge_group", "push", "schedule", "manual"]
     }
   }
 }

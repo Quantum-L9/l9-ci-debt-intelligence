@@ -20,9 +20,14 @@ class LearningObservation:
     validation_outcome: str | None = None
     false_positive_disposition: str | None = None
     pack_version: str | None = None
+    #: The kind of run the observation came from, when its producer stated it
+    #: (ADR-INTEL-037). `None` is the explicit unknown: not stated. It is never
+    #: read as a stage; `analytics.metrics` counts it as default-branch because
+    #: every observation before the field existed came from a nightly run.
+    observed_stage: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        document: dict[str, Any] = {
             "schema_version": "l9.learning-observation/v1",
             "record_id": self.record_id,
             "producer_id": self.producer_id,
@@ -39,3 +44,7 @@ class LearningObservation:
             "false_positive_disposition": (self.false_positive_disposition),
             "pack_version": self.pack_version,
         }
+        # Stated or absent, never null: the stored form (`ingestion.learning`).
+        if self.observed_stage is not None:
+            document["observed_stage"] = self.observed_stage
+        return document

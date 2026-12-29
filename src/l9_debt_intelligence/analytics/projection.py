@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from l9_debt_intelligence.contracts.learning_columns import OBSERVED_STAGES
 from l9_debt_intelligence.snapshots.verify import verify_snapshot
 
 from .models import LearningObservation
@@ -45,6 +46,12 @@ def load_observations(
                 fingerprint = hashlib.sha256(
                     (str(row["event_class"]) + "\0" + payload_hash).encode("utf-8")
                 ).hexdigest()
+            # Present only in a partition where some row states it. The column
+            # contract refuses any value outside the declared list before a
+            # snapshot is built, so the check below is a guard, not a rule.
+            stage = row.get("observed_stage")
+            if stage not in OBSERVED_STAGES:
+                stage = None
             effort = row.get("effort_minutes")
             if not isinstance(effort, int) or effort < 0:
                 effort = None
@@ -88,6 +95,7 @@ def load_observations(
                     pack_version=(
                         row.get("pack_version") if "pack_version" in columns else None
                     ),
+                    observed_stage=stage,
                 )
             )
     return tuple(

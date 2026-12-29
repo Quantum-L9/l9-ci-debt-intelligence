@@ -61,10 +61,12 @@ Workflows live in `.github/workflows/`:
 - `Lint` — ruff check, ruff format check, and the strict `mypy` type gate
   (installs the project plus `requirements-ci.txt`).
 - `Intelligence Phase 1` … `Phase 7` — path-filtered per-phase test suites.
-- One owner per check (l9-ci-core CI-SELECTIVE-REUSE-01 L6, 2026-12-21): on a
-  pull request into `main`, Core's required check runs `make setup`, `make
-  validate` and `make check` (ruff, format, mypy), so `Lint` runs only on push,
-  dispatch and a pull request into another base. Tests run nightly in Core's
+- `Lint` runs on every pull request, push and dispatch. From 2026-12-21 (L6)
+  it skipped pull requests into `main` for Core's required check, but that
+  check has not been required here since that day (organization ruleset
+  21895545 requires no workflow; read 2026-12-29), so those pull requests had
+  no lint or type check. `Lint` goes back to Core when Core's check is
+  required here. Tests run nightly in Core's
   full suite (TEST-NIGHTLY); the phase suites and `L9 Lint and Test` run on
   dispatch and a pull request into another base, and phases 2, 3, 4 and 7 run
   their lifecycle exercises nightly. Phases 1 and 5 also run on Core's binding

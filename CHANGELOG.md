@@ -8,6 +8,15 @@ Release notes for `l9-ci-debt-intelligence`. Each release has a dated
 
 ### Added
 
+- **A feedback event may state the stage it was observed in.** The Resolver
+  consumer view admits an optional `observed_stage` (`pull_request`,
+  `merge_group`, `push`, `schedule`, `manual`). Recurrence, co-occurrence,
+  effort and rule effectiveness count default-branch observations only, which
+  for every event so far is all of them. Pre-merge observations are counted
+  beside them in `stage-recurrence-report.json`, written only when a stage is
+  stated (ADR-INTEL-037). An event without the property, and a corpus without
+  one, keep their identities. The deployed ingress must run this before any
+  producer emits the property.
 - **The ingress turns LSP events into effectiveness outcomes.**
   `serve-feedback-ingress` takes `--outcomes-root` and `--pack-catalog`, both or
   neither. Each LSP event the corpus commits then goes through the existing

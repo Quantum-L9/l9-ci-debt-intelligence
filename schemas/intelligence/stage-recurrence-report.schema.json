@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "l9://intelligence/stage-recurrence-report/v1",
+  "title": "L9 Intelligence stage recurrence report",
+  "description": "Where each kind of failure was observed (ADR-INTEL-037). Written beside the recurrence report, and only for a snapshot in which at least one observation states its stage. default_branch_occurrence_count is the recurrence report's occurrence_count for the same key; pre_merge_occurrence_count is never part of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source_snapshot_id", "rows", "limitations"],
+  "properties": {
+    "schema_version": {
+      "const": "l9.stage-recurrence-report/v1"
+    },
+    "source_snapshot_id": {
+      "type": "string",
+      "pattern": "^cs_[0-9a-f]{64}$"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recurrence_fingerprint",
+          "event_class",
+          "default_branch_occurrence_count",
+          "pre_merge_occurrence_count",
+          "stage_occurrence_counts",
+          "stage_presence"
+        ],
+        "properties": {
+          "recurrence_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "event_class": {
+            "type": "string"
+          },
+          "default_branch_occurrence_count": {
+            "description": "push, schedule, manual and not stated.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "pre_merge_occurrence_count": {
+            "description": "pull_request and merge_group.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "stage_occurrence_counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pull_request", "merge_group", "push", "schedule", "manual", "not_stated"],
+            "properties": {
+              "pull_request": { "type": "integer", "minimum": 0 },
+              "merge_group": { "type": "integer", "minimum": 0 },
+              "push": { "type": "integer", "minimum": 0 },
+              "schedule": { "type": "integer", "minimum": 0 },
+              "manual": { "type": "integer", "minimum": 0 },
+              "not_stated": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "stage_presence": {
+            "enum": ["pre_merge_only", "default_branch_only", "both"]
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
