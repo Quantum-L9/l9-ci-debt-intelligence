@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: Quantum-L9/.github/.github/workflows/governance-pr.yml@d632486ed5f2d4f7515eb89242b3a7a9123a41cb  # composer read token
+    uses: Quantum-L9/.github/.github/workflows/governance-pr.yml@c121fdca549f2da7ac46419f7959ccd57f063b1d  # composer read token
     secrets:
       L9_GITHUB_READ_TOKEN: ${{ secrets.L9_GITHUB_READ_TOKEN }}
 
