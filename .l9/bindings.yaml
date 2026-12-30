@@ -55,3 +55,28 @@ bindings:
     policy:
       auto_merge: true
       requires_proof: true
+  - id: governance-pr
+    description: >-
+      The Quantum-L9/.github reusable workflow governance-pr.yml that the pr
+      job of governance.yml calls. The uses: ref follows the commit of .github
+      main that last changed that file, so it moves only when the callee
+      changes (l9-ci-core AGENTS.md section 107; .l9/binding-defaults.yaml
+      workflow_refs admits the edge with that source). The call passes no
+      revision input. The proof is the caller itself: the pr job runs on the
+      engine's own pull request at the new ref. The issue job's call of
+      governance-issue.yml is a different callee and is not moved by this
+      binding.
+    producer: Quantum-L9/.github
+    channel: v0
+    class: workflow-ref
+    file: .github/workflows/governance.yml
+    call:
+      job: pr
+      workflow: .github/workflows/governance-pr.yml
+    version_source:
+      kind: callee-last-change
+      branch: main
+    proof: .github/workflows/governance.yml
+    policy:
+      auto_merge: true
+      requires_proof: true

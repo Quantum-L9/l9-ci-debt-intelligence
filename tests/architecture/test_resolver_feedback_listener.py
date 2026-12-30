@@ -63,7 +63,11 @@ def test_only_the_required_secrets_are_passed_by_name() -> None:
 
 def test_the_binding_names_this_call() -> None:
     bindings = _load(".l9/bindings.yaml")["bindings"]
-    found = [b for b in bindings if b.get("class") == "workflow-ref"]
+    found = [
+        b
+        for b in bindings
+        if b.get("class") == "workflow-ref" and b.get("producer") == RESOLVER
+    ]
     assert len(found) == 1
     binding = found[0]
     assert binding["producer"] == RESOLVER
