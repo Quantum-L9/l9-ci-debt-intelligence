@@ -29,6 +29,11 @@ PROVEN_BY = {
     "ci-sdk": "tests/compilation",
     "resolver-feedback": "tests/architecture",
 }
+# A binding whose proof is the workflow it moves: the proof is the call itself,
+# run at the new ref on the engine's pull request. It runs no test directory.
+PROVEN_BY_THE_CALL = {"governance-pr"}
+RUNS_TESTS = [b for b in PROVEN if b["id"] not in PROVEN_BY_THE_CALL]
+CALLS = [b for b in PROVEN if b["id"] in PROVEN_BY_THE_CALL]
 
 
 def _workflow(binding: dict[str, Any]) -> dict[Any, Any]:
@@ -60,7 +65,7 @@ def _id(binding: dict[str, Any]) -> str:
 
 
 def test_every_proven_binding_is_covered_here() -> None:
-    assert {b["id"] for b in PROVEN} == set(PROVEN_BY)
+    assert {b["id"] for b in PROVEN} == set(PROVEN_BY) | PROVEN_BY_THE_CALL
 
 
 @pytest.mark.parametrize("binding", PROVEN, ids=_id)
@@ -77,14 +82,14 @@ def test_the_proof_starts_on_the_files_the_binding_moves(
     )
 
 
-@pytest.mark.parametrize("binding", PROVEN, ids=_id)
+@pytest.mark.parametrize("binding", RUNS_TESTS, ids=_id)
 def test_a_proof_job_runs_on_the_engine_s_pull_request(
     binding: dict[str, Any],
 ) -> None:
     assert _jobs_on_the_proposal(binding)
 
 
-@pytest.mark.parametrize("binding", PROVEN, ids=_id)
+@pytest.mark.parametrize("binding", RUNS_TESTS, ids=_id)
 def test_the_proof_runs_the_tests_the_binding_relies_on(
     binding: dict[str, Any],
 ) -> None:
@@ -94,3 +99,16 @@ def test_the_proof_runs_the_tests_the_binding_relies_on(
         for step in job["steps"]
     ]
     assert any(PROVEN_BY[binding["id"]] in command for command in commands)
+
+
+@pytest.mark.parametrize("binding", CALLS, ids=_id)
+def test_a_call_that_is_its_own_proof_runs_on_every_pull_request(
+    binding: dict[str, Any],
+) -> None:
+    assert binding["proof"] == binding["file"]
+    job = _workflow(binding)["jobs"][binding["call"]["job"]]
+    called = f"{binding['producer']}/{binding['call']['workflow']}@"
+    assert str(job["uses"]).startswith(called)
+    # The job starts on a pull request whoever opened it, the engine included.
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert "pull_request" in _workflow(binding)[True]
