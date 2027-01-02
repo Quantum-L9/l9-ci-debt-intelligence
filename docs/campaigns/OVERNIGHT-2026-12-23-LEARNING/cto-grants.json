@@ -1,0 +1,13 @@
+{
+  "schema": "l9.cto-grants/v1",
+  "campaign": "OVERNIGHT-2026-12-23-LEARNING",
+  "grants": [],
+  "auditors": [
+    {
+      "session": "session_017xwbxxd7U4rcVvJottupTr",
+      "cto_session": "session_017xwbxxZWRDNnZB2vo3fp8d",
+      "author": "Claude <noreply@anthropic.com>",
+      "brief_sha256": "e34b1e0ad04543dda64af2187e959439fe2f9cea8297e798f42122e764562cee"
+    }
+  ]
+}
